@@ -48,6 +48,7 @@ export function createGameObject(name, layerId) {
     hitboxes: [],
     physics: { type: 'none', gravity: 1, friction: 0.2, bounce: 0, mass: 1 },
     variables: [],
+    lists: [],
     scripts: [],
     sounds: [],
     isTemplate: false,
@@ -129,7 +130,7 @@ export function migrate(p) {
   p.tilesets ??= [];
   for (const s of p.scenes) {
     s.tilemaps ??= [];
-    for (const o of s.objects) { o.sounds ??= []; o.animations ??= []; }
+    for (const o of s.objects) { o.sounds ??= []; o.animations ??= []; o.lists ??= []; }
   }
   if (!p.scenes.some((s) => s.id === p.settings.startScene)) p.settings.startScene = p.scenes[0]?.id ?? null;
   return p;

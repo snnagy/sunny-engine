@@ -35,6 +35,7 @@ export class Interpreter {
     this.compiled = new Map();      // source object id → [{ hat, block, run }]
     const g = engine.project.globals.variables || [];
     this.globals = new Map(g.map((v) => [v.name, v.value ?? 0]));
+    this.globalLists = new Map((engine.project.globals.lists || []).map((l) => [l.name, [...(l.items || [])]]));
     this.timerStart = 0;
     this.onError = null;            // (objectId, blockId, error) → void
     this.saveKey = `sunny.save.${engine.project.id}.`;
@@ -161,6 +162,34 @@ export class Interpreter {
       }
 
       case 'va_get': { const name = f.VAR; return (c) => this.getVar(c.inst, name); }
+
+      // ----- Lists -----
+      case 'li_item': { const L = f.LIST, n = V('N', 1); return (c) => { const l = this.list(c.inst, L); return l[Math.floor(num(n(c))) - 1] ?? ''; }; }
+      case 'li_random': { const L = f.LIST; return (c) => { const l = this.list(c.inst, L); return l.length ? l[Math.floor(Math.random() * l.length)] : ''; }; }
+      case 'li_index': { const L = f.LIST, it = V('ITEM', ''); return (c) => { const x = it(c); return this.list(c.inst, L).findIndex((v) => compare(v, x) === 0) + 1; }; }
+      case 'li_length': { const L = f.LIST; return (c) => this.list(c.inst, L).length; }
+      case 'li_contains': { const L = f.LIST, it = V('ITEM', ''); return (c) => { const x = it(c); return this.list(c.inst, L).some((v) => compare(v, x) === 0); }; }
+      case 'li_get': { const L = f.LIST; return (c) => this.list(c.inst, L).join(' '); }
+
+      // ----- Text & words -----
+      case 'tx_word': { const n = V('N', 1), s2 = V('S', ''); return (c) => str(s2(c)).trim().split(/\s+/)[Math.floor(num(n(c))) - 1] ?? ''; }
+      case 'tx_word_count': { const s2 = V('S', ''); return (c) => { const x = str(s2(c)).trim(); return x ? x.split(/\s+/).length : 0; }; }
+      case 'tx_contains': { const s2 = V('S', ''), sub = V('SUB', ''); return (c) => str(s2(c)).toLowerCase().includes(str(sub(c)).toLowerCase()); }
+      case 'tx_shuffle': {
+        const s2 = V('S', '');
+        return (c) => {
+          const a = [...str(s2(c))];
+          if (a.length < 2) return a.join('');
+          const orig = a.join('');
+          for (let tries = 0; tries < 8 && a.join('') === orig; tries++) {
+            for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+          }
+          return a.join('');
+        };
+      }
+      case 'tx_upper': { const s2 = V('S', ''); return (c) => str(s2(c)).toUpperCase(); }
+      case 'tx_lower': { const s2 = V('S', ''); return (c) => str(s2(c)).toLowerCase(); }
+      case 'tx_replace': { const a = V('A', ''), b2 = V('B', ''), s2 = V('S', ''); return (c) => { const x = str(a(c)); return x ? str(s2(c)).split(x).join(str(b2(c))) : str(s2(c)); }; }
 
       // ----- Levels -----
       case 'lv_get_tile': {
@@ -435,6 +464,13 @@ export class Interpreter {
       case 'so_music_stop': return (c) => c.engine.audio.stopMusic();
       case 'so_volume': { const v = V('PCT', 100); return (c) => c.engine.audio.setVolume(num(v(c)) / 100); }
 
+      // ----- Lists -----
+      case 'li_add': { const L = f.LIST, it = V('ITEM', ''); return (c) => { this.list(c.inst, L).push(it(c)); }; }
+      case 'li_delete': { const L = f.LIST, n = V('N', 1); return (c) => { const l = this.list(c.inst, L); const i = Math.floor(num(n(c))) - 1; if (i >= 0 && i < l.length) l.splice(i, 1); }; }
+      case 'li_clear': { const L = f.LIST; return (c) => { this.list(c.inst, L).length = 0; }; }
+      case 'li_insert': { const L = f.LIST, it = V('ITEM', ''), n = V('N', 1); return (c) => { const l = this.list(c.inst, L); const i = Math.max(0, Math.min(l.length, Math.floor(num(n(c))) - 1)); l.splice(i, 0, it(c)); }; }
+      case 'li_replace': { const L = f.LIST, it = V('ITEM', ''), n = V('N', 1); return (c) => { const l = this.list(c.inst, L); const i = Math.floor(num(n(c))) - 1; if (i >= 0 && i < l.length) l[i] = it(c); }; }
+
       // ----- Variables -----
       case 'va_set': { const name = f.VAR, v = V('VALUE'); return (c) => this.setVar(c.inst, name, v(c)); }
       case 'va_change': { const name = f.VAR, v = V('VALUE'); return (c) => this.setVar(c.inst, name, num(this.getVar(c.inst, name)) + num(v(c))); }
@@ -470,9 +506,17 @@ export class Interpreter {
   // ---------- Variables ----------
 
   getVar(inst, name) {
-    if (inst.vars?.has(name)) return inst.vars.get(name);
+    if (inst?.vars?.has(name)) return inst.vars.get(name);
     if (this.globals.has(name)) return this.globals.get(name);
+    if (inst?.listVals?.has(name)) return inst.listVals.get(name).join(' ');
+    if (this.globalLists.has(name)) return this.globalLists.get(name).join(' ');
     return 0;
+  }
+
+  list(inst, name) {
+    if (inst?.listVals?.has(name)) return inst.listVals.get(name);
+    if (!this.globalLists.has(name)) this.globalLists.set(name, []);
+    return this.globalLists.get(name);
   }
 
   setVar(inst, name, value) {
@@ -553,6 +597,7 @@ export class Interpreter {
   sceneStarted(first = true) {
     for (const inst of this.engine.instances) {
       if (!inst.vars) inst.vars = new Map((inst.variables || []).map((v) => [v.name, v.value ?? 0]));
+      if (!inst.listVals) inst.listVals = new Map((inst.lists || []).map((l) => [l.name, [...(l.items || [])]]));
     }
     if (first) this.startHats('ev_start');
     this.startHats('lv_scene_start');
@@ -576,7 +621,8 @@ export class Interpreter {
   cloneOf(inst, target) {
     const src = target === '_myself_' ? inst : this.engine.instances.find((i) => i.name === target);
     if (!src || this.engine.instances.filter((i) => i.isClone).length >= MAX_CLONES) return;
-    const { body, vars, ...rest } = src;
+    const { body, vars, listVals, ...rest } = src;
+    void listVals;
     const clone = structuredClone(rest);
     clone.id = `${src.sourceId || src.id}~${++cloneCounter}`;
     clone.sourceId = src.sourceId || src.id;
@@ -586,6 +632,7 @@ export class Interpreter {
     clone.body = makeBody();
     clone.body.vx = body.vx; clone.body.vy = body.vy;
     clone.vars = new Map(vars || []);
+    clone.listVals = new Map([...(src.listVals || new Map())].map(([k, v]) => [k, [...v]]));
     this.engine.addInstance(clone, src);
     this.startHats('ev_clone', null, clone);
   }

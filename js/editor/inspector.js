@@ -12,6 +12,7 @@ import { objectSize, costumeOf } from '../runtime/renderer2d.js';
 import { KIND_STYLE } from '../runtime/hitbox.js';
 import { showMenu } from '../ui/menu.js';
 import { thumbImg } from './objects-bar.js';
+import { openDrawer } from '../ui/drawer.js';
 
 const TABS = [
   { id: 'blocks', icon: 'puzzle', label: 'inspector.blocks' },
@@ -460,11 +461,31 @@ export function createInspector(ed, el) {
         ...(o?.variables ?? []).map((v) => [v.name, 'inspector.varObject']),
         ...ed.project.globals.variables.map((v) => [v.name, 'inspector.varGame']),
       ];
+      const lists = [
+        ...(o?.lists ?? []).map((l) => [l, 'inspector.varObject']),
+        ...ed.project.globals.lists.map((l) => [l, 'inspector.varGame']),
+      ];
       vars.replaceChildren(...rows.map(([name, scope]) => h('div', { class: 'var-row' },
         h('span', { class: 'var-chip', html: icon('box') }, name),
+        h('span', { class: 'var-scope' }, t(scope)))),
+      ...lists.map(([l, scope]) => h('div', { class: 'var-row' },
+        h('button', { class: 'var-chip list', html: icon('layers'), dataset: { tip: t('inspector.editList') }, onclick: () => editList(l.name) }, `${l.name} (${l.items.length})`),
         h('span', { class: 'var-scope' }, t(scope)))));
     });
     return [preview, vars];
+  }
+
+  // Lists start with these items when the game starts (one per line).
+  function editList(name) {
+    const find = () => (ed.selected()?.lists ?? []).find((l) => l.name === name) || ed.project.globals.lists.find((l) => l.name === name);
+    const l = find();
+    if (!l) return;
+    const ta = h('textarea', { class: 'input ui-text list-edit', rows: 14 });
+    ta.value = l.items.join('
+');
+    ta.addEventListener('input', () => ed.change('list items', () => { const x = find(); if (x) x.items = ta.value.split('
+').map((v) => v.trim()).filter((v) => v !== ''); }, { merge: `list-${name}` }));
+    openDrawer({ title: name, iconName: 'layers', content: [h('p', { class: 'hint' }, t('inspector.listHint')), ta] });
   }
 
   // ---------- Costumes tab ----------

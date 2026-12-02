@@ -3,7 +3,8 @@
 import { startPage } from './ui/page.js';
 import { t, timeAgo } from './core/i18n.js';
 import { listProjects, getProject, saveProject, trashProject, restoreProject, deleteProjectForever, cloneAssetsFor } from './core/storage.js';
-import { createProject, duplicateProject, uniqueName } from './core/project.js';
+import { duplicateProject, uniqueName } from './core/project.js';
+import { TEMPLATES, drawPreview, createFromTemplate } from '../templates/index.js';
 import { h, onContext, editInPlace } from './ui/dom.js';
 import { icon } from './ui/icons.js';
 import { showMenu, showMenuAt } from './ui/menu.js';
@@ -66,11 +67,37 @@ function menuItems(p, nameEl) {
   ];
 }
 
-async function newGame() {
-  const name = uniqueName(t('default.gameName'), projects.filter((p) => !p.trashedAt).map((p) => p.name));
-  const p = createProject(name, `${t('default.sceneName')} 1`, `${t('default.layerName')} 1`);
-  await saveProject(p);
-  location.href = editorUrl(p.id);
+// "New game": big picture cards, one per starter template.
+function newGame() {
+  const dlg = h('dialog', { class: 'dialog tpl-dialog' });
+  const close = h('button', { class: 'btn-icon tpl-close', html: icon('close'), 'aria-label': t('action.close'), onclick: () => dlg.close() });
+  const cards = TEMPLATES.map((tpl) => {
+    const cv = h('canvas', { class: 'tpl-thumb', width: 320, height: 180 });
+    drawPreview(tpl, cv);
+    return h('button', { class: 'tpl-card', onclick: () => create(tpl, dlg) },
+      cv,
+      h('span', { class: 'tpl-name' }, t(`tpl.${tpl.id}.card`)),
+      h('span', { class: 'tpl-desc' }, t(`tpl.${tpl.id}.desc`)));
+  });
+  dlg.append(close, h('h2', {}, t('home.new')), h('div', { class: 'tpl-grid' }, cards));
+  document.body.append(dlg);
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.showModal();
+}
+
+async function create(tpl, dlg) {
+  dlg.classList.add('busy');
+  const base = tpl.id === 'empty' ? t('default.gameName') : t(`tpl.${tpl.id}.card`);
+  const name = uniqueName(base, projects.filter((p) => !p.trashedAt).map((p) => p.name));
+  try {
+    const p = await createFromTemplate(tpl.id, t, name);
+    await saveProject(p);
+    location.href = editorUrl(p.id);
+  } catch (err) {
+    console.error(err);
+    dlg.classList.remove('busy');
+    toast(t('home.templateError'), { iconName: 'alert' });
+  }
 }
 
 function rename(p, nameEl) {

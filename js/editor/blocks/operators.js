@@ -1,4 +1,4 @@
-// Operators: math, comparisons, logic, a little text.
+// Operators: math, comparisons, logic.
 import { reporter, boolean, num, text, bool, opts } from './kit.js';
 
 export default () => ({
@@ -17,9 +17,6 @@ export default () => ({
     boolean('op_and', 'blocks.op_and', [bool('A'), bool('B')]),
     boolean('op_or', 'blocks.op_or', [bool('A'), bool('B')]),
     boolean('op_not', 'blocks.op_not', [bool('A')]),
-    reporter('op_join', 'blocks.op_join', [text('A', 'sunny'), text('B', ' engine')]),
-    reporter('op_letter', 'blocks.op_letter', [num('N', 1), text('S', 'sunny')]),
-    reporter('op_length', 'blocks.op_length', [text('S', 'sunny')]),
     reporter('op_mod', 'blocks.op_mod', [num('A', 10), num('B', 3)]),
     reporter('op_round', 'blocks.op_round', [num('A', 2.5)]),
     reporter('op_math', 'blocks.op_math', [opts('OP', ['abs', 'floor', 'ceil', 'sqrt', 'sin', 'cos']), num('A', 9)]),

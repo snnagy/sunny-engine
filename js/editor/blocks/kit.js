@@ -18,6 +18,7 @@ export const blockCtx = {
   knownScenes: new Set(),
   knownTilemaps: new Set(),
   knownSounds: new Set(),
+  knownLists: new Set(),
 };
 
 // Collect dropdown values used in saved scripts (called before loading them).
@@ -31,6 +32,7 @@ export function rememberValues(json) {
     if (b.fields?.SCENE) blockCtx.knownScenes.add(b.fields.SCENE);
     if (b.fields?.TM) blockCtx.knownTilemaps.add(b.fields.TM);
     if (b.fields?.SOUND) blockCtx.knownSounds.add(b.fields.SOUND);
+    if (b.fields?.LIST) blockCtx.knownLists.add(b.fields.LIST);
     for (const v of Object.values(b)) if (v && typeof v === 'object') walk(v);
   };
   walk(json);
@@ -99,6 +101,17 @@ export function animOptions() {
   return function () {
     const list = (blockCtx.object()?.animations ?? []).map((a) => [a.name, a.name]);
     return withCurrent(this, list, blockCtx.knownAnims);
+  };
+}
+
+export function listOptions() {
+  return function () {
+    const p = blockCtx.project;
+    const o = blockCtx.object();
+    const list = [];
+    for (const l of o?.lists ?? []) list.push([l.name, l.name]);
+    for (const l of p?.globals.lists ?? []) if (!list.some((x) => x[1] === l.name)) list.push([l.name, l.name]);
+    return withCurrent(this, list, blockCtx.knownLists);
   };
 }
 

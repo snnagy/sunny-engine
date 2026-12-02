@@ -11,5 +11,6 @@ import levels from './levels.js';
 import camera from './camera.js';
 import ui from './interface.js';
 import sound from './sound.js';
+import textCat from './text.js';
 
-export const categories = () => [events(), motion(), physics(), collisions(), looks(), sound(), control(), levels(), camera(), ui(), operators(), variables()];
+export const categories = () => [events(), motion(), physics(), collisions(), looks(), sound(), control(), levels(), camera(), ui(), operators(), textCat(), variables()];

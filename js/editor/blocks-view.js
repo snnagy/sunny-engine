@@ -91,7 +91,7 @@ export function createBlocksView(ed, wrap) {
       { type: 'num', message0: '%1', args0: [{ type: 'field_number', name: 'NUM', value: 0 }], output: null, style: 'operators_blocks' },
       { type: 'text', message0: '%1', args0: [{ type: 'field_input', name: 'TEXT', text: '' }], output: null, style: 'operators_blocks' },
     ];
-    for (const c of cats) for (const it of c.items) defs.push({ ...it.def, style: `${c.id}_blocks` });
+    for (const c of cats) for (const it of [...c.items, ...(c.listItems || [])]) defs.push({ ...it.def, style: `${c.id}_blocks` });
     Blockly.common.defineBlocksWithJsonArray(defs);
   }
 
@@ -114,19 +114,24 @@ export function createBlocksView(ed, wrap) {
     const obj = ed.selected();
     const names = [...(obj?.variables ?? []).map((v) => v.name), ...ed.project.globals.variables.map((v) => v.name)];
     const items = [{ kind: 'button', text: t('blocks.newVariable'), callbackKey: 'SUNNY_NEW_VAR' }];
-    if (!names.length) return items;
     for (const name of names) items.push({ kind: 'block', type: 'va_get', fields: { VAR: name } });
-    for (const it of varCat.items) {
-      if (it.def.type === 'va_get') continue;
-      items.push({ ...it.toolbox, fields: { VAR: names[0] } });
+    if (names.length) {
+      for (const it of varCat.items) {
+        if (it.def.type === 'va_get') continue;
+        items.push({ ...it.toolbox, fields: { VAR: names[0] } });
+      }
     }
+    // Lists
+    const lists = [...(obj?.lists ?? []).map((l) => l.name), ...ed.project.globals.lists.map((l) => l.name)];
+    items.push({ kind: 'sep', gap: 32 }, { kind: 'button', text: t('blocks.newList'), callbackKey: 'SUNNY_NEW_LIST' });
+    if (lists.length) for (const it of varCat.listItems) items.push({ ...it.toolbox, fields: { LIST: lists[0] } });
     return items;
   }
 
-  function newVariableDialog() {
+  function newVariableDialog(isList = false) {
     const obj = ed.selected();
     if (!obj) return;
-    const input = h('input', { class: 'input', maxLength: 30, placeholder: t('blocks.varName') });
+    const input = h('input', { class: 'input', maxLength: 30, placeholder: t(isList ? 'blocks.listName' : 'blocks.varName') });
     const scopeObj = h('input', { type: 'radio', name: 'scope', value: 'object', checked: true });
     const scopeAll = h('input', { type: 'radio', name: 'scope', value: 'game' });
     const ok = h('button', { class: 'btn btn-big btn-accent', value: 'yes' }, t('blocks.create'));
@@ -134,7 +139,7 @@ export function createBlocksView(ed, wrap) {
     const dlg = h('dialog', { class: 'dialog' },
       h('form', { method: 'dialog' },
         h('div', { class: 'dialog-icon', html: icon('box') }),
-        h('h2', {}, t('blocks.newVariable')),
+        h('h2', {}, t(isList ? 'blocks.newList' : 'blocks.newVariable')),
         h('label', { class: 'field' }, input),
         h('div', { class: 'radio-row' },
           h('label', { class: 'radio-card' }, scopeObj, h('span', {}, t('blocks.forThisObject'))),
@@ -145,11 +150,11 @@ export function createBlocksView(ed, wrap) {
       const name = input.value.trim();
       dlg.remove();
       if (dlg.returnValue !== 'yes' || !name) return;
-      const exists = [...obj.variables, ...ed.project.globals.variables].some((v) => v.name === name);
-      if (exists) return;
-      ed.change('new variable', () => {
-        const list = scopeAll.checked ? ed.project.globals.variables : ed.selected().variables;
-        list.push({ name, value: 0 });
+      const pool = isList ? [...(obj.lists || []), ...ed.project.globals.lists] : [...obj.variables, ...ed.project.globals.variables];
+      if (pool.some((v) => v.name === name)) return;
+      ed.change(isList ? 'new list' : 'new variable', () => {
+        if (isList) (scopeAll.checked ? ed.project.globals.lists : (ed.selected().lists ||= [])).push({ name, items: [] });
+        else (scopeAll.checked ? ed.project.globals.variables : ed.selected().variables).push({ name, value: 0 });
       });
       ws?.refreshToolboxSelection();
     });
@@ -189,7 +194,8 @@ export function createBlocksView(ed, wrap) {
       rtl: document.documentElement.dir === 'rtl',
     });
     ws.registerToolboxCategoryCallback('SUNNY_VARIABLES', variablesFlyout);
-    ws.registerButtonCallback('SUNNY_NEW_VAR', newVariableDialog);
+    ws.registerButtonCallback('SUNNY_NEW_VAR', () => newVariableDialog(false));
+    ws.registerButtonCallback('SUNNY_NEW_LIST', () => newVariableDialog(true));
     ws.addChangeListener(onChange);
     new ResizeObserver(() => { if (!host.hidden) Blockly.svgResize(ws); }).observe(host);
     const retheme = () => ws.setTheme(theme());
@@ -230,6 +236,7 @@ export function createBlocksView(ed, wrap) {
     blockCtx.knownScenes.clear();
     blockCtx.knownTilemaps.clear();
     blockCtx.knownSounds.clear();
+    blockCtx.knownLists.clear();
     rememberValues(json);
     quiet = true;
     Blockly.Events.disable();
