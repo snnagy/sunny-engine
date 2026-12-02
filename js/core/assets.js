@@ -54,6 +54,19 @@ export async function importImageFile(projectId, file) {
   return { id, name, width: w, height: h, mime: blob.type || file.type };
 }
 
+// Save a picture made in the paint editor. Assets never change once saved: editing a
+// costume creates a new asset, so undo simply points back to the old one.
+// `source` keeps what is needed to edit it again: { kind: 'vector', layers: [...] } or { kind: 'pixel' }.
+export async function saveImageBlob(projectId, blob, { name = '', width, height, source = null }) {
+  const id = uid('img');
+  await putAsset({ id, projectId, blob, mime: blob.type || 'image/png', source });
+  return { id, name, width, height, mime: blob.type || 'image/png', editable: source?.kind ?? null };
+}
+
+export async function getImageSource(id) {
+  return (await getAsset(id))?.source ?? null;
+}
+
 function load(id) {
   if (pending.has(id)) return pending.get(id);
   const p = getAsset(id)

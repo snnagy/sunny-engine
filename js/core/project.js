@@ -108,6 +108,10 @@ export function duplicateProject(p, newName) {
   return copy;
 }
 
+export function createAnimation(name, frames, fps = 8) {
+  return { id: uid('anim'), name, frames: [...frames], fps, loop: true };
+}
+
 export function duplicateScene(scene, newName) {
   const copy = structuredClone(scene);
   copy.id = uid('scene');

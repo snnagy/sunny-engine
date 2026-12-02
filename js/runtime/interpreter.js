@@ -124,6 +124,7 @@ export class Interpreter {
       }
 
       case 'lo_costume_num': return (c) => c.inst.currentCostume + 1;
+      case 'lo_anim_name': return (c) => c.inst.anim && !c.inst.anim.done ? c.inst.anim.name : '';
       case 'lo_size': return (c) => Math.round(Math.abs(c.inst.transform.scaleX) * 100);
 
       case 'op_add': { const a = V('A'), bb = V('B'); return (c) => num(a(c)) + num(bb(c)); }
@@ -276,6 +277,16 @@ export class Interpreter {
       case 'lo_next': return (c) => { const n = c.inst.costumes.length; if (n) c.inst.currentCostume = (c.inst.currentCostume + 1) % n; };
       case 'lo_size_set': { const n = V('PCT', 100); return (c) => setSize(c.inst, num(n(c)) / 100); };
       case 'lo_size_change': { const n = V('PCT'); return (c) => setSize(c.inst, Math.abs(c.inst.transform.scaleX) + num(n(c)) / 100); };
+      case 'lo_anim_play': { const name = f.ANIM; return (c) => { this.playAnim(c.inst, name); }; }
+      case 'lo_anim_wait': {
+        const name = f.ANIM;
+        return function* (c) {
+          const a = self.playAnim(c.inst, name);
+          if (!a) return;
+          while (c.inst.anim === a && !a.done && !(a.cycles >= 1)) yield;
+        };
+      }
+      case 'lo_anim_stop': return (c) => { c.inst.anim = null; };
       case 'lo_show': return (c) => { c.inst.hidden = false; };
       case 'lo_hide': return (c) => { c.inst.hidden = true; };
       case 'lo_face': {
@@ -346,6 +357,16 @@ export class Interpreter {
       default:
         return () => {}; // unknown block: does nothing
     }
+  }
+
+  // ---------- Animations ----------
+
+  playAnim(inst, name) {
+    const def = (inst.animations || []).find((a) => a.name === name);
+    if (!def || !def.frames?.length) return null;
+    if (inst.anim?.name === name && !inst.anim.done) return inst.anim; // already playing: keep going
+    inst.anim = { name, frames: def.frames, fps: Math.max(0.1, def.fps || 8), loop: def.loop !== false, t: 0, done: false, cycles: 0 };
+    return inst.anim;
   }
 
   // ---------- Variables ----------

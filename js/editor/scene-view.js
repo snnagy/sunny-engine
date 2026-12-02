@@ -257,7 +257,7 @@ export function createSceneView(ed, wrap) {
 
   canvas.addEventListener('pointerdown', (e) => {
     if (ed.playing || (e.button !== 0 && e.button !== 1)) return;
-    canvas.setPointerCapture(e.pointerId);
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
     const [sx, sy] = eventPos(e);
     const [wx, wy] = toWorld(sx, sy);
     const base = { sx, sy, wx, wy, moved: false };

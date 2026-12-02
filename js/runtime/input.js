@@ -50,7 +50,7 @@ export class Input {
     };
     this.on(this.canvas, 'pointerdown', (e) => {
       pos(e);
-      this.canvas.setPointerCapture?.(e.pointerId);
+      try { this.canvas.setPointerCapture?.(e.pointerId); } catch { /* pointer already gone */ }
       this.mouse.down = true;
       this.mouse.pressed = true;
       this.onClick?.(this.mouse.x, this.mouse.y);

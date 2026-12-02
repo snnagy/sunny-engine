@@ -7,7 +7,7 @@ import { t } from '../core/i18n.js';
 import { getImageUrl, opaqueBounds, getImage, preloadImages } from '../core/assets.js';
 import { autoContour, convexParts } from '../core/geometry.js';
 import { toast } from '../ui/toast.js';
-import { uid } from '../core/project.js';
+import { uid, createAnimation } from '../core/project.js';
 import { objectSize, costumeOf } from '../runtime/renderer2d.js';
 import { KIND_STYLE } from '../runtime/hitbox.js';
 import { showMenu } from '../ui/menu.js';
@@ -388,12 +388,14 @@ export function createInspector(ed, el) {
           class: 'costume-tile', 'aria-current': String(i === o.currentCostume),
           'aria-label': meta?.name || String(i + 1),
           onclick: () => ed.change('costume', () => { ed.selected().currentCostume = i; }),
+          ondblclick: () => { ed.change('costume', () => { ed.selected().currentCostume = i; }); ed.openPaint({ objectId: o.id }); },
         },
         h('span', { class: 'costume-num' }, String(i + 1)),
         url ? h('img', { src: url, alt: '', draggable: false }) : h('span', { class: 'placeholder', html: icon('image') }),
         h('span', { class: 'costume-name' }, meta?.name || ''));
         onContext(tile, (e) => showMenu(e.clientX, e.clientY, [
           { label: t('inspector.useCostume'), icon: 'check', disabled: i === o.currentCostume, action: () => ed.change('costume', () => { ed.selected().currentCostume = i; }) },
+          { label: t('paint.editCostume'), icon: 'tBrush', action: () => { ed.change('costume', () => { ed.selected().currentCostume = i; }); ed.openPaint({ objectId: o.id }); } },
           { label: t('action.duplicate'), icon: 'copy', action: () => ed.change('duplicate costume', () => { ed.selected().costumes.splice(i + 1, 0, assetId); }) },
           'sep',
           { label: t('action.delete'), icon: 'trash', danger: true, disabled: o.costumes.length < 2, action: () => ed.change('delete costume', () => {
@@ -405,9 +407,82 @@ export function createInspector(ed, el) {
         return tile;
       });
       const add = h('button', { class: 'add-tile costume-add', html: icon('plus'), 'aria-label': t('inspector.addCostume'), dataset: { tip: t('inspector.addCostume') }, onclick: () => ed.pickImages({ asCostumes: true }) });
-      grid.replaceChildren(...tiles, add);
+      const draw = h('button', { class: 'add-tile costume-add', html: icon('tBrush'), 'aria-label': t('paint.newCostume'), dataset: { tip: t('paint.newCostume') }, onclick: () => ed.openPaint({ objectId: o.id, newCostume: true }) });
+      grid.replaceChildren(...tiles, add, draw);
     });
-    return [grid];
+    return [grid, ...buildAnimations()];
+  }
+
+  // ---------- Animations (in the Costumes tab) ----------
+
+  function buildAnimations() {
+    const box = h('div', { class: 'anim-list' });
+    let sig = null;
+    let local = [];
+    const editA = (id, label, fn, opts) => ed.change(label, () => {
+      const a = ed.selected()?.animations?.find((x) => x.id === id);
+      if (a) fn(a);
+    }, opts);
+
+    function card(a, into) {
+      const get = () => ed.selected()?.animations?.find((x) => x.id === a.id) ?? a;
+      const name = h('input', { class: 'input', maxLength: 30, 'aria-label': t('settings.name') });
+      name.addEventListener('input', () => { const v = name.value.trim(); if (v) editA(a.id, 'animation name', (x) => { x.name = v; }, { merge: `an-${a.id}` }); });
+      into.push(() => { if (document.activeElement !== name) name.value = get().name; });
+
+      // Preview: plays the frames in the little picture.
+      const pic = h('img', { class: 'anim-pic', alt: '' });
+      let timer = null, frame = 0;
+      const stop = () => { clearInterval(timer); timer = null; play.innerHTML = icon('play'); };
+      const play = h('button', { class: 'btn-icon', html: icon('play'), 'aria-label': t('anim.preview'), dataset: { tip: t('anim.preview') },
+        onclick: () => {
+          if (timer) { stop(); return; }
+          play.innerHTML = icon('stop');
+          timer = setInterval(() => {
+            if (!pic.isConnected) { stop(); return; }
+            const fr = get().frames;
+            if (!fr.length) return;
+            frame = (frame + 1) % fr.length;
+            pic.src = getImageUrl(fr[frame]) || '';
+          }, 1000 / Math.max(1, get().fps));
+        } });
+      into.push(() => { const fr = get().frames; if (!timer) pic.src = (fr.length && getImageUrl(fr[0])) || ''; });
+
+      const del = h('button', { class: 'btn-icon', html: icon('trash'), 'aria-label': t('action.delete'), dataset: { tip: t('action.delete') },
+        onclick: () => ed.change('delete animation', () => { const o = ed.selected(); o.animations = o.animations.filter((x) => x.id !== a.id); }) });
+
+      const fps = sliderField(t('anim.fps'), 'film', () => get().fps, (v, merge) => editA(a.id, 'animation speed', (x) => { x.fps = v; }, { merge }), { min: 1, max: 30, unit: ' i/s', merge: `fps-${a.id}`, into });
+      const loop = switchField(t('anim.loop'), () => get().loop !== false, (on) => editA(a.id, 'animation loop', (x) => { x.loop = on; }), into);
+
+      const frames = h('div', { class: 'anim-frames' }, get().frames.map((id, i) => h('button', {
+        class: 'anim-frame', 'aria-label': t('anim.removeFrame'), dataset: { tip: t('anim.removeFrame') },
+        onclick: () => editA(a.id, 'remove frame', (x) => { x.frames.splice(i, 1); }),
+      }, h('img', { src: getImageUrl(id) || '', alt: '' }), h('span', { class: 'anim-x', html: icon('close') }))),
+      h('button', { class: 'anim-frame add', html: icon('plus'), 'aria-label': t('anim.addFrame'), dataset: { tip: t('anim.addFrame') },
+        onclick: () => editA(a.id, 'add frame', (x) => { const o = ed.selected(); x.frames.push(o.costumes[o.currentCostume]); }) }));
+
+      return h('div', { class: 'hb-card anim-card' },
+        h('div', { class: 'hb-head' }, pic, name, play, del),
+        frames, fps, loop);
+    }
+
+    refreshers.push(() => {
+      const o = ed.selected();
+      if (!o) return;
+      const s = JSON.stringify((o.animations || []).map((x) => [x.id, x.frames]));
+      if (s !== sig) {
+        sig = s;
+        local = [];
+        const add = h('button', { class: 'btn', html: icon('plus'), disabled: !o.costumes.length,
+          onclick: () => ed.change('new animation', () => {
+            const ob = ed.selected();
+            (ob.animations ||= []).push(createAnimation(`${t('anim.default')} ${(ob.animations.length || 0) + 1}`, ob.costumes, 8));
+          }) }, t('anim.new'));
+        box.replaceChildren(...(o.animations || []).map((x) => card(x, local)), add, h('p', { class: 'hint' }, t('anim.hint')));
+      }
+      local.forEach((fn) => fn());
+    });
+    return [subTitle('film', t('anim.title')), box];
   }
 
   // ---------- Render ----------

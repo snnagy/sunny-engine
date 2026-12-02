@@ -135,12 +135,31 @@ export class Engine {
   update(dt) {
     if (!this.paused) {
       this.interpreter.step(dt);
+      this.animate(dt);
       for (const fn of this.stepHooks) fn(dt);
       this.physics.step(dt, this.instances);
       this.time += dt;
     }
     this.camera.update(dt, this.find);
     this.input.endStep();
+  }
+
+  // Play animations: switch costumes at the animation's speed.
+  animate(dt) {
+    for (const inst of this.instances) {
+      const a = inst.anim;
+      if (!a || a.done) continue;
+      a.t += dt;
+      const n = a.frames.length;
+      let i = Math.floor(a.t * a.fps);
+      if (i >= n) {
+        a.cycles = Math.floor(i / n);
+        if (a.loop) i %= n;
+        else { i = n - 1; a.done = true; }
+      }
+      const c = inst.costumes.indexOf(a.frames[i]);
+      if (c >= 0) inst.currentCostume = c;
+    }
   }
 
   render() {

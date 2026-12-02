@@ -6,7 +6,9 @@ import { t } from '../core/i18n.js';
 import { getProject, saveProject } from '../core/storage.js';
 import { createScene, createGameObject, duplicateScene, uniqueName, uid } from '../core/project.js';
 import { History } from '../core/history.js';
-import { importImageFile, isImageFile, onImageLoad, getImage } from '../core/assets.js';
+import { importImageFile, isImageFile, onImageLoad, getImage, saveImageBlob } from '../core/assets.js';
+import { decodeGifFrames } from './paint/gif.js';
+import { openPaintEditor } from './paint/paint-editor.js';
 import { drawSceneObjects } from '../runtime/renderer2d.js';
 import { Engine } from '../runtime/engine.js';
 import { h, onContext, editInPlace } from '../ui/dom.js';
@@ -76,6 +78,8 @@ const ed = {
   onLiveChange: () => inspector.refreshValues(),
   refresh: () => renderAll(),
   pickImages,
+  viewCenter: () => sceneView.center(),
+  openPaint: (opts) => openPaintEditor(ed, opts),
   importImages,
   renameObject,
   objectMenu,
@@ -231,43 +235,58 @@ ui.file.addEventListener('change', () => {
   else importImages(files);
 });
 
+// Each file becomes a group of pictures: one picture, or every frame of an animated GIF
+// (then an animation is made from them too).
 async function readImages(files) {
-  const metas = [];
+  const groups = [];
   for (const f of files.filter(isImageFile)) {
     try {
-      metas.push(await importImageFile(project.id, f));
+      const frames = await decodeGifFrames(f);
+      const name = (f.name || '').replace(/\.[^.]+$/, '').slice(0, 40) || t('default.objectName');
+      if (frames) {
+        const metas = [];
+        for (const [i, fr] of frames.entries()) {
+          metas.push(await saveImageBlob(project.id, fr.blob, { name: `${name} ${i + 1}`, width: fr.width, height: fr.height }));
+        }
+        const avg = frames.reduce((a, fr) => a + (fr.duration || 100), 0) / frames.length;
+        groups.push({ metas, anim: { id: uid('anim'), name, frames: metas.map((m) => m.id), fps: Math.max(1, Math.min(60, Math.round(1000 / avg))), loop: true } });
+      } else {
+        groups.push({ metas: [await importImageFile(project.id, f)], anim: null });
+      }
     } catch (err) {
       console.warn(err);
       toast(t('editor.importError'), { iconName: 'alert' });
     }
   }
   if (files.length && !files.some(isImageFile)) toast(t('editor.importError'), { iconName: 'alert' });
-  return metas;
+  return groups;
 }
 
-// One new object per image, placed at `at` (world point) or the middle of the view.
+// One new object per file, placed at `at` (world point) or the middle of the view.
 async function importImages(files, at = null) {
   if (ed.playing) return;
-  const metas = await readImages(files);
-  if (!metas.length) return;
+  const groups = await readImages(files);
+  if (!groups.length) return;
   const scene = ed.scene();
   const layer = ed.activeLayer();
   const { width, height } = project.settings;
   const [cx, cy] = at ?? sceneView.center();
-  const objs = metas.map((m, i) => {
-    const o = createGameObject(uniqueName(m.name || t('default.objectName'), scene.objects.map((x) => x.name)), layer.id);
-    o.costumes = [m.id];
+  const objs = groups.map(({ metas, anim }, i) => {
+    const m = metas[0];
+    const o = createGameObject(uniqueName(anim?.name || m.name || t('default.objectName'), scene.objects.map((x) => x.name)), layer.id);
+    o.costumes = metas.map((x) => x.id);
+    if (anim) o.animations = [anim];
     // Big pictures start at a size that fits comfortably on the game screen.
     const k = Math.min(1, (width * 0.6) / m.width, (height * 0.6) / m.height);
-    const s = Math.round(k * 100) / 100 || 0.01;
-    o.transform.scaleX = s;
-    o.transform.scaleY = s;
+    const sc = Math.round(k * 100) / 100 || 0.01;
+    o.transform.scaleX = sc;
+    o.transform.scaleY = sc;
     o.transform.x = Math.round(cx + i * 24);
     o.transform.y = Math.round(cy + i * 24);
     return o;
   });
   ed.change('add objects', () => {
-    project.assets.images.push(...metas);
+    project.assets.images.push(...groups.flatMap((g) => g.metas));
     scene.objects.push(...objs);
   });
   ed.select(objs[objs.length - 1].id);
@@ -276,13 +295,14 @@ async function importImages(files, at = null) {
 async function addCostumes(files) {
   const obj = ed.selected();
   if (!obj) return;
-  const metas = await readImages(files);
-  if (!metas.length) return;
+  const groups = await readImages(files);
+  if (!groups.length) return;
   ed.change('add costumes', () => {
-    project.assets.images.push(...metas);
+    project.assets.images.push(...groups.flatMap((g) => g.metas));
     const o = ed.selected();
-    o.costumes.push(...metas.map((m) => m.id));
+    o.costumes.push(...groups.flatMap((g) => g.metas.map((m) => m.id)));
     o.currentCostume = o.costumes.length - 1;
+    for (const g of groups) if (g.anim) (o.animations ||= []).push(g.anim);
   });
 }
 
@@ -338,6 +358,7 @@ function objectMenu(obj, nameEl) {
     { label: t('action.rename'), icon: 'pencil', action: () => renameObject(obj, nameEl) },
     { label: t('action.duplicate'), icon: 'copy', action: () => duplicateObject(obj) },
     { label: t('inspector.costumes'), icon: 'costume', action: () => { ed.select(obj.id); inspector.showTab('costumes'); } },
+    { label: t('paint.editCostume'), icon: 'tBrush', action: () => { ed.select(obj.id); ed.openPaint({ objectId: obj.id }); } },
     'sep',
     { label: t('editor.bringFront'), icon: 'toFront', action: () => restack(obj, true) },
     { label: t('editor.sendBack'), icon: 'toBack', action: () => restack(obj, false) },
@@ -352,7 +373,7 @@ function objectMenu(obj, nameEl) {
 
 document.addEventListener('keydown', (e) => {
   const typing = e.target.closest('input, textarea, select, [contenteditable]');
-  if (typing || document.querySelector('dialog[open]')) return;
+  if (typing || document.querySelector('dialog[open]') || document.body.classList.contains('painting')) return;
   const mod = e.ctrlKey || e.metaKey;
   const k = e.key.toLowerCase();
   // Inside the blocks workspace, only our undo/redo; Blockly handles the other keys.

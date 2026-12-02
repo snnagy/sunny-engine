@@ -44,7 +44,11 @@ export function createObjectsBar(ed, el) {
       class: 'add-tile obj-add', html: icon('plus'), onclick: () => ed.pickImages(),
       'aria-label': t('editor.addObject'), dataset: { tip: t('editor.addObject') },
     });
-    el.replaceChildren(...tiles, add);
+    const draw = h('button', {
+      class: 'add-tile obj-add', html: icon('tBrush'), onclick: () => ed.openPaint({ newObject: true }),
+      'aria-label': t('paint.drawObject'), dataset: { tip: t('paint.drawObject') },
+    });
+    el.replaceChildren(...tiles, add, draw);
     el.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
