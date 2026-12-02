@@ -54,7 +54,8 @@ export class PhysicsWorld {
         d.transform.y += b.ground.body.dy || 0;
       }
 
-      b.vy = Math.min(MAX_FALL, b.vy + GRAVITY * (ph.gravity ?? 1) * dt);
+      if (b.noGravity > 0) b.noGravity -= dt; // during a dash
+      else b.vy = Math.min(MAX_FALL, b.vy + GRAVITY * (ph.gravity ?? 1) * dt);
       const wasGround = b.onGround;
       b.onGround = false; b.onWall = 0; b.onCeiling = false; b.ground = null;
 
@@ -76,7 +77,7 @@ export class PhysicsWorld {
         if (!b.onGround) d.transform.y -= 4;
       }
 
-      if (b.onGround) b.vx *= 1 - Math.min(1, Math.max(0, ph.friction ?? 0.2));
+      if (b.onGround && !(b.noGravity > 0)) b.vx *= 1 - Math.min(1, Math.max(0, ph.friction ?? 0.2));
       if (Math.abs(b.vx) < 0.5) b.vx = 0;
     }
   }

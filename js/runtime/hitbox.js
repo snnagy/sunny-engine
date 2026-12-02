@@ -120,6 +120,19 @@ export function collide(a, b) {
   return { nx, ny, depth };
 }
 
+export function pointInShape(s, x, y) {
+  if (s.type === 'circle') return (x - s.x) ** 2 + (y - s.y) ** 2 <= s.r * s.r;
+  const { x0, y0, x1, y1 } = s.aabb;
+  if (x < x0 || x > x1 || y < y0 || y > y1) return false;
+  let inside = false;
+  const p = s.pts;
+  for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+    const [xi, yi] = p[i], [xj, yj] = p[j];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
 // Draw hitboxes of an object (ctx already in world coordinates). `px` = one screen pixel in world units.
 export function drawHitboxes(ctx, obj, size, px = 1, { only = null } = {}) {
   for (const hb of hitboxesOf(obj, size)) {

@@ -49,6 +49,7 @@ export function drawSprite(ctx, project, obj, img) {
   const t = obj.transform;
   const { w, h } = objectSize(project, obj);
   ctx.save();
+  if (obj.opacity != null && obj.opacity < 1) ctx.globalAlpha *= Math.max(0, obj.opacity);
   ctx.translate(t.x, t.y);
   if (t.rotation) ctx.rotate((t.rotation * Math.PI) / 180);
   ctx.scale(t.scaleX, t.scaleY);

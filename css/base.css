@@ -902,3 +902,72 @@ body.player {
   background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--c) 70%, transparent) 0 4px, transparent 4px 8px);
 }
 .btn-play:disabled { background: var(--ok); color: #fff; opacity: .4; box-shadow: none; }
+
+/* =========================================================
+   Phase 4: blocks workspace
+   ========================================================= */
+
+.blocks-host {
+  position: absolute; inset: 0;
+  z-index: 10;
+  background: var(--bg);
+}
+.blocks-loading {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  color: var(--text-muted);
+  font-weight: 800;
+}
+.blocks-loading .icon { width: 56px; height: 56px; animation: bob 1s ease-in-out infinite; }
+.blocks-loading.failed .icon { color: var(--danger); animation: none; }
+
+/* Toolbox: big, friendly rows with an icon + color per category */
+.blocks-host .blocklyToolbox { padding: 8px 4px; }
+.blocks-host .blocklyTreeLabel, .blocks-host .blocklyToolboxCategoryLabel { font-family: var(--font); font-weight: 800; font-size: .95rem; }
+.cat-icon { display: inline-block; width: 26px; height: 26px; vertical-align: middle; margin-inline-end: 8px; }
+.blocklyFlyoutButton { fill: var(--accent) !important; }
+.blocklyFlyoutButton .blocklyText { fill: var(--accent-ink) !important; font-weight: 800; }
+
+/* Mini scene shown beside the blocks */
+.mini-scene {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 3px solid var(--border);
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background: none;
+  transition: border-color var(--fast);
+}
+.mini-scene:hover { border-color: var(--accent); }
+.mini-scene canvas { display: block; width: 100%; height: auto; }
+.var-list { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
+.var-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.var-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 12px 4px 8px;
+  border-radius: 99px;
+  background: #D9473A;
+  color: #fff;
+  font-weight: 800;
+}
+.var-chip .icon { width: 18px; height: 18px; }
+.var-scope { color: var(--text-muted); font-size: .85rem; font-weight: 700; }
+
+.radio-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
+.radio-card {
+  display: flex; align-items: center; gap: 8px;
+  min-height: var(--tap);
+  padding: 8px 12px;
+  border: 2px solid var(--border);
+  border-radius: var(--r-md);
+  font-weight: 750;
+  text-align: start;
+  cursor: pointer;
+}
+.radio-card:has(input:checked) { border-color: var(--accent); background: var(--surface-2); }
+.radio-card input { accent-color: var(--accent-2); width: 20px; height: 20px; }
+
+.insp-tabs { gap: 4px; }
+body.editor.blocks-mode { grid-template-columns: 0 1fr auto; }
+body.editor.blocks-mode .scenes { display: none; }

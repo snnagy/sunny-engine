@@ -12,6 +12,7 @@ import { showMenu } from '../ui/menu.js';
 import { thumbImg } from './objects-bar.js';
 
 const TABS = [
+  { id: 'blocks', icon: 'puzzle', label: 'inspector.blocks' },
   { id: 'costumes', icon: 'costume', label: 'inspector.costumes' },
   { id: 'hitbox', icon: 'hitbox', label: 'inspector.hitbox' },
   { id: 'settings', icon: 'sliders', label: 'inspector.settings' },
@@ -114,7 +115,8 @@ export function createInspector(ed, el) {
       h('label', { class: 'field' }, h('span', {}, t('inspector.layer')), layerSel),
       h('details', { class: 'more' },
         h('summary', {}, h('span', { html: icon('chevronDown') }), t('settings.more')),
-        h('div', { class: 'field-row' }, pct('scaleX'), pct('scaleY'))),
+        h('div', { class: 'field-row' }, pct('scaleX'), pct('scaleY')),
+        switchField(t('inspector.template'), () => !!ed.selected()?.isTemplate, (on) => edit('template', (o) => { o.isTemplate = on; }))),
       ...buildPhysics(obj, edit),
       ...buildCamera(obj),
     ];
@@ -291,6 +293,25 @@ export function createInspector(ed, el) {
     return [box];
   }
 
+  // ---------- Blocks tab (the blocks fill the middle; here a small view of the scene) ----------
+
+  function buildBlocksSide() {
+    const preview = h('button', { class: 'mini-scene', 'aria-label': t('inspector.backToScene'), dataset: { tip: t('inspector.backToScene') }, onclick: () => { tab = 'settings'; ed.refresh(); } });
+    const vars = h('div', { class: 'var-list' });
+    refreshers.push(() => {
+      preview.replaceChildren(ed.sceneThumb(ed.scene()));
+      const o = ed.selected();
+      const rows = [
+        ...(o?.variables ?? []).map((v) => [v.name, 'inspector.varObject']),
+        ...ed.project.globals.variables.map((v) => [v.name, 'inspector.varGame']),
+      ];
+      vars.replaceChildren(...rows.map(([name, scope]) => h('div', { class: 'var-row' },
+        h('span', { class: 'var-chip', html: icon('box') }, name),
+        h('span', { class: 'var-scope' }, t(scope)))));
+    });
+    return [preview, vars];
+  }
+
   // ---------- Costumes tab ----------
 
   function buildCostumes() {
@@ -333,6 +354,7 @@ export function createInspector(ed, el) {
     const obj = ed.selected();
     el.hidden = !obj || ed.playing;
     ed.showHitboxes = !el.hidden && tab === 'hitbox';
+    ed.view = !el.hidden && tab === 'blocks' ? 'blocks' : 'scene';
     document.body.classList.toggle('has-inspector', !el.hidden);
     if (el.hidden) { builtFor = null; return; }
 
@@ -343,7 +365,7 @@ export function createInspector(ed, el) {
       const b = h('button', {
         class: 'insp-tab', role: 'tab', 'aria-selected': String(tb.id === tab),
         html: icon(tb.icon), 'aria-label': t(tb.label), dataset: { tip: t(tb.label) },
-        onclick: () => { tab = tb.id; render(); },
+        onclick: () => { tab = tb.id; ed.refresh(); },
       });
       return b;
     }));
@@ -352,7 +374,7 @@ export function createInspector(ed, el) {
     if (key !== builtFor) {
       builtFor = key;
       refreshers = [];
-      body.replaceChildren(...(tab === 'costumes' ? buildCostumes() : tab === 'hitbox' ? buildHitboxes() : buildSettings(obj)));
+      body.replaceChildren(...(tab === 'blocks' ? buildBlocksSide() : tab === 'costumes' ? buildCostumes() : tab === 'hitbox' ? buildHitboxes() : buildSettings(obj)));
     }
     refreshers.forEach((fn) => fn());
   }
@@ -362,5 +384,5 @@ export function createInspector(ed, el) {
     if (!el.hidden) refreshers.forEach((fn) => fn());
   }
 
-  return { render, refreshValues, showTab(id) { tab = id; render(); } };
+  return { render, refreshValues, showTab(id) { tab = id; ed.refresh(); } };
 }

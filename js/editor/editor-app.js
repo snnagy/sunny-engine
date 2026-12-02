@@ -19,6 +19,7 @@ import { createSceneView } from './scene-view.js';
 import { createObjectsBar } from './objects-bar.js';
 import { createInspector } from './inspector.js';
 import { createLayersPanel } from './layers.js';
+import { createBlocksView } from './blocks-view.js';
 
 const $ = (id) => document.getElementById(id);
 const ui = {
@@ -50,6 +51,7 @@ const ed = {
   history,
   playing: false,
   selectedId: null,
+  view: 'scene', // 'scene' or 'blocks' (what the middle area shows)
   scene: () => project.scenes.find((s) => s.id === currentSceneId) ?? project.scenes[0],
   selected: () => (ed.selectedId && ed.scene()?.objects.find((o) => o.id === ed.selectedId)) || null,
   change: (label, fn, opts) => history.change(label, fn, opts),
@@ -66,6 +68,7 @@ const ed = {
     renderAll();
   },
   onLiveChange: () => inspector.refreshValues(),
+  refresh: () => renderAll(),
   pickImages,
   importImages,
   renameObject,
@@ -116,6 +119,8 @@ const sceneView = createSceneView(ed, ui.stageWrap);
 const layersPanel = createLayersPanel(ed, ui.stageWrap);
 const objectsBar = createObjectsBar(ed, ui.objects);
 const inspector = createInspector(ed, ui.inspector);
+const blocksView = createBlocksView(ed, ui.stageWrap);
+ed.sceneThumb = (scene) => sceneThumb(scene);
 
 let imageRenderQueued = false;
 onImageLoad(() => {
@@ -139,7 +144,7 @@ ui.name.addEventListener('click', () => {
   editInPlace(ui.name, { onCommit: (v) => ed.change('rename game', () => { project.name = v; }) });
 });
 
-ui.undo.addEventListener('click', () => history.undo());
+ui.undo.addEventListener('click', () => { blocksView.flush(); history.undo(); });
 ui.redo.addEventListener('click', () => history.redo());
 onContext(ui.undo, (e) => showMenu(e.clientX, e.clientY, [
   { label: t('action.undoShort'), icon: 'undo', disabled: !history.canUndo, action: () => history.undo() },
@@ -171,8 +176,16 @@ function setPlaying(on) {
     fitObserver = new ResizeObserver(fitGameCanvas);
     fitObserver.observe(ui.stageWrap);
     fitGameCanvas();
+    blocksView.flush();
+    blocksView.clearErrors();
     engine = new Engine({ project, canvas: gameCanvas, getImage });
+    engine.interpreter.onError = (objectId, blockId) => {
+      blocksView.markError(objectId, blockId);
+      const obj = project.scenes.flatMap((s) => s.objects).find((o) => o.id === objectId);
+      toast(t('blocks.errorToast', { name: obj?.name ?? '?' }), { iconName: 'alert' });
+    };
     engine.start(ed.scene().id);
+    window.sunnyEngine = engine; // handy for debugging from the browser console
     gameCanvas.focus({ preventScroll: true });
   } else {
     engine?.stop();
@@ -323,6 +336,7 @@ function objectMenu(obj, nameEl) {
     { label: t('editor.bringFront'), icon: 'toFront', action: () => restack(obj, true) },
     { label: t('editor.sendBack'), icon: 'toBack', action: () => restack(obj, false) },
     { label: t('inspector.flipH'), icon: 'flipH', action: () => ed.change('flip', () => { obj.transform.scaleX = -obj.transform.scaleX; }) },
+    { label: t(obj.isTemplate ? 'inspector.notTemplate' : 'inspector.makeTemplate'), icon: 'copy', action: () => ed.change('template', () => { obj.isTemplate = !obj.isTemplate; }) },
     'sep',
     { label: t('action.delete'), icon: 'trash', danger: true, action: () => deleteObject(obj) },
   ];
@@ -335,6 +349,12 @@ document.addEventListener('keydown', (e) => {
   if (typing || document.querySelector('dialog[open]')) return;
   const mod = e.ctrlKey || e.metaKey;
   const k = e.key.toLowerCase();
+  // Inside the blocks workspace, only our undo/redo; Blockly handles the other keys.
+  if (e.target.closest('.blocks-host, .blocklyWidgetDiv, .blocklyDropDownDiv')) {
+    if (mod && k === 'z' && !e.shiftKey) { e.preventDefault(); blocksView.flush(); history.undo(); }
+    else if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); history.redo(); }
+    return;
+  }
   if (mod && k === 'z' && !e.shiftKey) { e.preventDefault(); history.undo(); return; }
   if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); history.redo(); return; }
   if (e.key === 'Escape' && ed.playing) { setPlaying(false); return; }
@@ -501,6 +521,7 @@ function renderAll() {
   renderScenes();
   objectsBar.render();
   inspector.render();
+  blocksView.render();
   layersPanel.render();
   renderSettings();
   sceneView.request();
