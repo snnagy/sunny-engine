@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sunny Engine</title>
+  <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+  <script src="js/boot.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/nunito@5.1.0/index.css">
+  <link rel="stylesheet" href="css/themes.css">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/a11y.css">
+  <script type="module" src="js/home.js"></script>
+</head>
+<body class="home-page">
+  <header class="home-head">
+    <div class="brand"><span data-logo="44"></span><span data-i18n="app.name">Sunny Engine</span></div>
+    <button class="btn-icon" id="trash-btn" data-i18n-tip="home.trash" hidden><span data-icon="trash"></span></button>
+    <button class="btn-icon" id="settings-btn" data-i18n-tip="action.settings"><span data-icon="settings"></span></button>
+  </header>
+  <main class="home">
+    <h1 class="visually-hidden" data-i18n="home.myGames">Mes jeux</h1>
+    <div class="grid" id="projects"></div>
+  </main>
+</body>
+</html>

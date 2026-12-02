@@ -1,0 +1,76 @@
+/* Colors and shapes. Every color in the UI comes from these variables. */
+
+:root {
+  --font: 'Nunito Variable', 'Nunito', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  --r-xl: 28px;
+  --r-lg: 20px;
+  --r-md: 14px;
+  --r-sm: 10px;
+
+  --tap: 48px;           /* minimum size of anything clickable */
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --fast: 140ms;
+  --slow: 220ms;
+
+  --sun-core: #FFB400;
+  --sun-ray: #FF8A1F;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #FFF7E8;
+  --bg-deep: #FBEBCB;
+  --surface: #FFFFFF;
+  --surface-2: #FFF3DC;
+  --surface-3: #FCE6BD;
+  --text: #2E2117;
+  --text-muted: #7D6A55;
+  --border: #EEDCBD;
+  --border-strong: #DDC296;
+
+  --accent: #FFB400;        /* sun yellow */
+  --accent-hover: #FFC233;
+  --accent-ink: #3B2600;    /* text on accent */
+  --accent-2: #FF7A1A;      /* orange */
+  --focus: #FF7A1A;
+
+  --danger: #D8433B;
+  --danger-soft: #FDE4DF;
+  --ok: #2B9A66;
+
+  --stage-frame: #2E2117;
+  --shadow-1: 0 1px 2px rgba(80, 50, 10, .08), 0 2px 6px rgba(80, 50, 10, .06);
+  --shadow-2: 0 6px 18px rgba(80, 50, 10, .14), 0 2px 4px rgba(80, 50, 10, .08);
+  --shadow-3: 0 18px 50px rgba(60, 35, 5, .22);
+  --scrim: rgba(46, 33, 23, .28);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #1B1611;
+  --bg-deep: #14100C;
+  --surface: #261F18;
+  --surface-2: #30271E;
+  --surface-3: #3C3126;
+  --text: #FBF0DF;
+  --text-muted: #B9A58C;
+  --border: #3E3328;
+  --border-strong: #57483A;
+
+  --accent: #FFB400;
+  --accent-hover: #FFC64A;
+  --accent-ink: #2B1C00;
+  --accent-2: #FF9442;
+  --focus: #FFB400;
+
+  --danger: #FF6B5E;
+  --danger-soft: #4A2420;
+  --ok: #4CC98E;
+
+  --stage-frame: #0E0B08;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, .4);
+  --shadow-2: 0 6px 18px rgba(0, 0, 0, .45);
+  --shadow-3: 0 18px 50px rgba(0, 0, 0, .6);
+  --scrim: rgba(0, 0, 0, .5);
+}
