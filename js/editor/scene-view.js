@@ -4,6 +4,7 @@
 import { drawSceneObjects, objectSize, orderedObjects, costumeOf } from '../runtime/renderer2d.js';
 import { getImage, isOpaqueAt, onImageLoad } from '../core/assets.js';
 import { drawHitboxes } from '../runtime/hitbox.js';
+import { createHitboxEditor } from './hitbox-editor.js';
 import { h } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { t } from '../core/i18n.js';
@@ -23,6 +24,8 @@ export function createSceneView(ed, wrap) {
     h('span', { class: 'empty-plus', html: icon('image') }, h('span', { class: 'badge', html: icon('plus') })));
   wrap.append(canvas, empty, fitBtn);
   const ctx = canvas.getContext('2d');
+  const hbEditor = createHitboxEditor(ed);
+  ed.hitboxEditor = hbEditor;
 
   let cssW = 1, cssH = 1, dpr = 1;
   const view = { cx: 0, cy: 0, zoom: 1, fitted: true };
@@ -35,6 +38,7 @@ export function createSceneView(ed, wrap) {
 
   const toScreen = (x, y) => [(x - view.cx) * view.zoom + cssW / 2, (y - view.cy) * view.zoom + cssH / 2];
   const toWorld = (x, y) => [(x - cssW / 2) / view.zoom + view.cx, (y - cssH / 2) / view.zoom + view.cy];
+  const viewApi = { toScreen: (x, y) => toScreen(x, y), toWorld: (x, y) => toWorld(x, y) };
   const eventPos = (e) => {
     const r = canvas.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top];
@@ -182,7 +186,8 @@ export function createSceneView(ed, wrap) {
     const hover = hoverId && hoverId !== ed.selectedId && scene.objects.find((o) => o.id === hoverId);
     if (hover) outline(hover, colors.accent, 2, [6, 4]);
     const sel = ed.selected();
-    if (sel) drawGizmo(sel);
+    if (sel && ed.showHitboxes) { outline(sel, colors.accent2, 1.5, [4, 4]); hbEditor.draw(ctx, viewApi); }
+    else if (sel) drawGizmo(sel);
   }
 
   function outline(obj, color, width, dash = []) {
@@ -259,7 +264,8 @@ export function createSceneView(ed, wrap) {
 
     if (e.button === 1) { drag = { ...base, type: 'pan', cx: view.cx, cy: view.cy }; return; }
 
-    const sel = ed.selected();
+    if (hbEditor.pointerDown(sx, sy, e, viewApi)) { drag = { ...base, type: 'hitbox' }; request(); return; }
+    const sel = ed.showHitboxes ? null : ed.selected(); // hitbox mode: no resize handles
     const hd = sel && hitHandle(sel, sx, sy);
     if (hd) {
       drag = { ...base, type: hd.kind, handle: hd, obj: sel, start: { ...sel.transform }, b: box(sel) };
@@ -279,7 +285,9 @@ export function createSceneView(ed, wrap) {
     const [sx, sy] = eventPos(e);
     if (!drag) {
       if (ed.playing) return;
-      const sel = ed.selected();
+      const hbCursor = hbEditor.cursor(sx, sy, viewApi);
+      if (hbCursor) { canvas.style.cursor = hbCursor; return; }
+      const sel = ed.showHitboxes ? null : ed.selected();
       const hd = sel && hitHandle(sel, sx, sy);
       const obj = hd ? sel : hitObject(...toWorld(sx, sy));
       canvas.style.cursor = cursorFor(hd, obj);
@@ -287,6 +295,7 @@ export function createSceneView(ed, wrap) {
       if (id !== hoverId) { hoverId = id; request(); }
       return;
     }
+    if (drag.type === 'hitbox') { hbEditor.pointerMove(sx, sy, e, viewApi); request(); return; }
     if (!drag.moved && Math.hypot(sx - drag.sx, sy - drag.sy) < DRAG_THRESHOLD) return;
     drag.moved = true;
     const [wx, wy] = toWorld(sx, sy);
@@ -356,6 +365,7 @@ export function createSceneView(ed, wrap) {
     const d = drag;
     drag = null;
     canvas.style.cursor = '';
+    if (d.type === 'hitbox') { hbEditor.pointerUp(); request(); return; }
     if (d.type === 'pan') {
       if (!d.moved && d.deselect && ed.selectedId) ed.select(null);
       return;
@@ -368,7 +378,8 @@ export function createSceneView(ed, wrap) {
   }
   canvas.addEventListener('pointerup', endDrag);
   canvas.addEventListener('pointercancel', (e) => {
-    if (drag && drag.type !== 'pan') Object.assign(drag.obj.transform, drag.start);
+    if (drag?.type === 'hitbox') hbEditor.cancel();
+    else if (drag && drag.type !== 'pan') Object.assign(drag.obj.transform, drag.start);
     drag = null;
     request();
   });
@@ -406,9 +417,23 @@ export function createSceneView(ed, wrap) {
     ed.importImages([...e.dataTransfer.files], toWorld(sx, sy));
   });
 
+  // Zoom on the selected object (F key).
+  function frameSelected() {
+    const obj = ed.selected();
+    if (!obj) { fit(); return; }
+    const b = box(obj);
+    const size = Math.max(b.dw, b.dh, 16);
+    view.zoom = Math.min(16, Math.max(0.02, Math.min(cssW, cssH) / (size * 1.8)));
+    view.cx = b.x;
+    view.cy = b.y;
+    unfit();
+    request();
+  }
+
   return {
     request,
     fit,
+    frameSelected,
     center: () => [view.cx, view.cy],
     setPlaying() { if (ed.playing) fit(); fitBtn.hidden = ed.playing || view.fitted; request(); },
   };

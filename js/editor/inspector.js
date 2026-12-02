@@ -4,7 +4,9 @@
 import { h, onContext, editInPlace } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { t } from '../core/i18n.js';
-import { getImageUrl, opaqueBounds } from '../core/assets.js';
+import { getImageUrl, opaqueBounds, getImage, preloadImages } from '../core/assets.js';
+import { autoContour, convexParts } from '../core/geometry.js';
+import { toast } from '../ui/toast.js';
 import { uid } from '../core/project.js';
 import { objectSize, costumeOf } from '../runtime/renderer2d.js';
 import { KIND_STYLE } from '../runtime/hitbox.js';
@@ -183,6 +185,7 @@ export function createInspector(ed, el) {
   // ---------- Hitbox tab ----------
 
   const KINDS = ['solid', 'trigger', 'hurt', 'attack'];
+  const SHAPES = [['rect', 'square'], ['circle', 'circle'], ['capsule', 'capsule'], ['polygon', 'polygon']];
 
   function fitRect(o) {
     const size = objectSize(ed.project, o);
@@ -195,6 +198,31 @@ export function createInspector(ed, el) {
     };
   }
 
+  // Outline of the drawing as a polygon (or null if the picture isn't loaded / empty).
+  function autoShape(o) {
+    const img = getImage(costumeOf(o));
+    const c = img && autoContour(img);
+    return c ? { shape: { type: 'polygon', points: c.points, parts: c.parts }, offset: { x: 0, y: 0 } } : null;
+  }
+
+  // Convert a hitbox's shape, keeping roughly the same place and size.
+  function convertShape(x, type) {
+    const sh = x.shape;
+    if (sh.type === type) return;
+    let w, hh;
+    if (sh.type === 'circle') { w = hh = sh.r * 2; }
+    else if (sh.type === 'polygon') {
+      const xs = sh.points.map((p) => p[0]), ys = sh.points.map((p) => p[1]);
+      w = Math.max(...xs) - Math.min(...xs); hh = Math.max(...ys) - Math.min(...ys);
+    } else { w = sh.w; hh = sh.h; }
+    w = Math.max(2, Math.round(w)); hh = Math.max(2, Math.round(hh));
+    if (type === 'circle') x.shape = { type, r: Math.round(Math.min(w, hh) / 2) };
+    else if (type === 'polygon') {
+      const points = [[-w / 2, -hh / 2], [w / 2, -hh / 2], [w / 2, hh / 2], [-w / 2, hh / 2]].map(([a, b]) => [Math.round(a), Math.round(b)]);
+      x.shape = { type, points, parts: convexParts(points) };
+    } else x.shape = { type, w, h: hh };
+  }
+
   function buildHitboxes() {
     const box = h('div', { class: 'hitbox-list' });
     let sig = null;
@@ -203,11 +231,31 @@ export function createInspector(ed, el) {
       const hb = ed.selected()?.hitboxes.find((x) => x.id === id);
       if (hb) fn(hb);
     }, opts);
-    const addHitbox = () => ed.change('add hitbox', () => {
-      const o = ed.selected();
+    const newHitbox = (o, shapeAndOffset) => {
       const n = o.hitboxes.length;
-      o.hitboxes.push({ id: uid('hb'), name: n ? `${t('hitbox.defaultName')} ${n + 1}` : t('hitbox.body'), kind: 'solid', ...fitRect(o), enabled: true });
-    });
+      return { id: uid('hb'), name: n ? `${t('hitbox.defaultName')} ${n + 1}` : t('hitbox.body'), kind: 'solid', costume: null, enabled: true, ...shapeAndOffset };
+    };
+    const addHitbox = () => {
+      let id = null;
+      ed.change('add hitbox', () => { const o = ed.selected(); const hb = newHitbox(o, fitRect(o)); id = hb.id; o.hitboxes.push(hb); });
+      ed.selectHitbox(id);
+    };
+    // ✨ Auto: the selected hitbox becomes the outline of the drawing (or a new one is made).
+    const autoHitbox = async () => {
+      const o = ed.selected();
+      if (o) await preloadImages([costumeOf(o)].filter(Boolean));
+      const auto = o && autoShape(o);
+      if (!auto) { toast(t('hitbox.autoFailed'), { iconName: 'alert' }); return; }
+      const target = o.hitboxes.find((x) => x.id === ed.selectedHitboxId);
+      let id = target?.id;
+      ed.change('auto hitbox', () => {
+        const ob = ed.selected();
+        const hb = target && ob.hitboxes.find((x) => x.id === target.id);
+        if (hb) { hb.shape = auto.shape; hb.offset = auto.offset; }
+        else { const fresh = newHitbox(ob, auto); id = fresh.id; ob.hitboxes.push(fresh); }
+      });
+      ed.selectHitbox(id);
+    };
 
     function card(hb, into) {
       const get = () => ed.selected()?.hitboxes.find((x) => x.id === hb.id) ?? hb;
@@ -227,40 +275,62 @@ export function createInspector(ed, el) {
         swatch.style.setProperty('--c', (KIND_STYLE[get().kind] || KIND_STYLE.solid).color);
       });
 
-      const shapeRow = h('div', { class: 'choice-row two' });
-      const shapeBtns = [['rect', 'square'], ['circle', 'circle']].map(([type, ic]) => {
-        const b = h('button', { class: 'choice small', html: icon(ic), role: 'radio', onclick: () => editHb(hb.id, 'hitbox shape', (x) => {
-          if (x.shape.type === type) return;
-          const o = ed.selected();
-          const size = objectSize(ed.project, o);
-          x.shape = type === 'circle'
-            ? { type: 'circle', r: Math.round(Math.min(x.shape.w ?? size.w, x.shape.h ?? size.h) / 2) }
-            : { type: 'rect', w: Math.round((x.shape.r ?? size.w / 2) * 2), h: Math.round((x.shape.r ?? size.h / 2) * 2) };
-        }) }, h('span', {}, t(`hitbox.${type}`)));
+      const shapeRow = h('div', { class: 'choice-row four' });
+      const shapeBtns = SHAPES.map(([type, ic]) => {
+        const b = h('button', { class: 'choice small', html: icon(ic), role: 'radio', dataset: { tip: t(`hitbox.${type}`) }, 'aria-label': t(`hitbox.${type}`),
+          onclick: () => editHb(hb.id, 'hitbox shape', (x) => convertShape(x, type)) });
         shapeRow.append(b);
         return [type, b];
       });
       into.push(() => shapeBtns.forEach(([type, b]) => b.setAttribute('aria-checked', String(get().shape.type === type))));
 
-      const dims = hb.shape.type === 'circle'
-        ? [numberField(t('hitbox.radius'), () => get().shape.r, (v) => editHb(hb.id, 'hitbox size', (x) => { x.shape.r = v; }), { min: 1, max: 4096, into })]
-        : [numberField(t('inspector.width'), () => get().shape.w, (v) => editHb(hb.id, 'hitbox size', (x) => { x.shape.w = v; }), { min: 1, max: 4096, into }),
+      let dims;
+      if (hb.shape.type === 'circle') {
+        dims = [numberField(t('hitbox.radius'), () => get().shape.r, (v) => editHb(hb.id, 'hitbox size', (x) => { x.shape.r = v; }), { min: 1, max: 4096, into })];
+      } else if (hb.shape.type === 'polygon') {
+        const info = h('p', { class: 'hint' });
+        into.push(() => { info.textContent = t('hitbox.polygonHint', { n: get().shape.points.length }); });
+        dims = [info];
+      } else {
+        dims = [numberField(t('inspector.width'), () => get().shape.w, (v) => editHb(hb.id, 'hitbox size', (x) => { x.shape.w = v; }), { min: 1, max: 4096, into }),
           numberField(t('inspector.height'), () => get().shape.h, (v) => editHb(hb.id, 'hitbox size', (x) => { x.shape.h = v; }), { min: 1, max: 4096, into })];
+      }
+
+      // Only for one costume (e.g. the sword hitbox only on the "attack" costume).
+      const costumeSel = h('select', { class: 'input' });
+      costumeSel.addEventListener('change', () => editHb(hb.id, 'hitbox costume', (x) => { x.costume = costumeSel.value || null; }));
+      into.push(() => {
+        const o = ed.selected();
+        const opts = [h('option', { value: '' }, t('hitbox.allCostumes'))];
+        (o?.costumes ?? []).forEach((id, i) => {
+          const meta = ed.project.assets.images.find((a) => a.id === id);
+          opts.push(h('option', { value: id }, `${i + 1}. ${meta?.name ?? ''}`));
+        });
+        costumeSel.replaceChildren(...opts);
+        costumeSel.value = get().costume || '';
+      });
 
       const enabled = switchField(t('hitbox.enabled'), () => get().enabled !== false, (on) => editHb(hb.id, 'hitbox on', (x) => { x.enabled = on; }), into);
 
-      return h('div', { class: 'hb-card' },
+      const el = h('div', { class: 'hb-card', onpointerdown: () => { if (ed.selectedHitboxId !== hb.id) ed.selectHitbox(hb.id); } },
         h('div', { class: 'hb-head' }, swatch, name, del),
         h('label', { class: 'field' }, h('span', {}, t('hitbox.kind')), kind),
         shapeRow,
         h('div', { class: 'field-row' }, ...dims),
+        h('label', { class: 'field' }, h('span', {}, t('hitbox.forCostume')), costumeSel),
         h('details', { class: 'more' },
           h('summary', {}, h('span', { html: icon('chevronDown') }), t('settings.more')),
           h('div', { class: 'field-row' },
-            numberField(t('hitbox.offsetX'), () => get().offset.x, (v) => editHb(hb.id, 'hitbox offset', (x) => { x.offset.x = v; }), { into }),
-            numberField(t('hitbox.offsetY'), () => get().offset.y, (v) => editHb(hb.id, 'hitbox offset', (x) => { x.offset.y = v; }), { into })),
+            numberField(t('hitbox.offsetX'), () => get().offset.x, (v) => editHb(hb.id, 'hitbox offset', (x) => { x.offset = { ...x.offset, x: v }; }), { into }),
+            numberField(t('hitbox.offsetY'), () => get().offset.y, (v) => editHb(hb.id, 'hitbox offset', (x) => { x.offset = { ...x.offset, y: v }; }), { into })),
           enabled));
+      into.push(() => el.classList.toggle('selected', ed.selectedHitboxId === hb.id));
+      return el;
     }
+
+    const toolRow = () => h('div', { class: 'btn-row' },
+      h('button', { class: 'btn', html: icon('plus'), onclick: addHitbox }, t('hitbox.add')),
+      h('button', { class: 'btn', html: icon('magic'), dataset: { tip: t('hitbox.autoTip') }, onclick: autoHitbox }, t('hitbox.auto')));
 
     refreshers.push(() => {
       const o = ed.selected();
@@ -273,18 +343,10 @@ export function createInspector(ed, el) {
           box.replaceChildren(h('div', { class: 'empty-note' },
             h('span', { html: icon('hitbox') }),
             h('span', {}, t('hitbox.autoNote')),
-            h('button', { class: 'btn btn-accent', html: icon('plus'), onclick: addHitbox }, t('hitbox.add'))));
+            toolRow()));
         } else {
-          box.replaceChildren(...o.hitboxes.map((x) => card(x, local)),
-            h('div', { class: 'btn-row' },
-              h('button', { class: 'btn', html: icon('plus'), onclick: addHitbox }, t('hitbox.add')),
-              h('button', { class: 'btn', html: icon('magic'), dataset: { tip: t('hitbox.fitTip') }, onclick: () => ed.change('fit hitbox', () => {
-                const ob = ed.selected();
-                const fit = fitRect(ob);
-                const first = ob.hitboxes[0];
-                first.shape = fit.shape;
-                first.offset = fit.offset;
-              }) }, t('hitbox.fit'))),
+          box.replaceChildren(...o.hitboxes.map((x) => card(x, local)), toolRow(),
+            h('p', { class: 'hint' }, t('hitbox.editHint')),
             h('p', { class: 'hint' }, t('hitbox.debugHint')));
         }
       }

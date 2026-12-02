@@ -52,7 +52,7 @@ export class Interpreter {
     const tops = ws?.blocks?.blocks || [];
     const hats = [];
     for (const top of tops) {
-      if (!top.type?.startsWith('ev_') || !HATS.has(top.type)) continue; // loose blocks don't run
+      if (!HATS.has(top.type)) continue; // loose blocks don't run
       try {
         const body = this.compileStack(top.next?.block, objectId);
         hats.push({ type: top.type, fields: top.fields || {}, id: top.id, run: body });
@@ -113,6 +113,15 @@ export class Interpreter {
       case 'ph_on_ground': return (c) => c.inst.body.onGround;
       case 'ph_on_wall': return (c) => c.inst.body.onWall !== 0;
       case 'ph_touching': { const target = f.TARGET; return (c) => this.touching(c.inst, target); }
+
+      case 'cl_hb_touch': {
+        const name = f.HB, target = f.TARGET;
+        return (c) => !c.inst.hidden && this.instancesNamed(target, c.inst).some((o) => this.engine.physics.touching(c.inst, o, { nameA: name }));
+      }
+      case 'cl_zone_touch': {
+        const kind = f.KIND, target = f.TARGET;
+        return (c) => !c.inst.hidden && this.instancesNamed(target, c.inst).some((o) => this.engine.physics.touching(c.inst, o, { kindB: kind, skipKindA: 'attack' })); // my own sword doesn't get me hurt
+      }
 
       case 'lo_costume_num': return (c) => c.inst.currentCostume + 1;
       case 'lo_size': return (c) => Math.round(Math.abs(c.inst.transform.scaleX) * 100);
@@ -243,6 +252,12 @@ export class Interpreter {
       case 'ph_change_vy': { const n = V('V'); return (c) => { c.inst.body.vy += num(n(c)) * 60; }; }
       case 'ph_gravity': { const n = V('PCT', 100); return (c) => { c.inst.physics.gravity = num(n(c)) / 100; }; }
       case 'ph_type': { const type = f.TYPE; return (c) => { c.inst.physics.type = type; }; }
+
+      // ----- Collisions -----
+      case 'cl_hb_enable': {
+        const on = f.ON !== 'off', name = f.HB;
+        return (c) => { for (const hb of c.inst.hitboxes || []) if (hb.name === name) hb.enabled = on; };
+      }
 
       // ----- Looks -----
       case 'lo_costume': {
@@ -439,7 +454,23 @@ export class Interpreter {
     for (const t of this.threads) if (t.inst === inst) t.done = true;
   }
 
+  // "when I touch …" hats start when the touching begins (not on every frame).
+  checkTouchHats() {
+    if (!this.touchState) this.touchState = new Map();
+    for (const inst of this.engine.instances) {
+      if (inst.isTemplate) continue;
+      for (const hat of this.scriptsOf(inst)) {
+        if (hat.type !== 'cl_when_touch') continue;
+        const key = `${inst.id}|${hat.id}`;
+        const now = this.touching(inst, hat.fields.TARGET);
+        if (now && !this.touchState.get(key)) this.startThread(inst, hat);
+        this.touchState.set(key, now);
+      }
+    }
+  }
+
   step() {
+    this.checkTouchHats();
     const list = this.threads;
     for (let i = 0; i < list.length; i++) {
       const t = list[i];
@@ -460,7 +491,7 @@ export class Interpreter {
   }
 }
 
-const HATS = new Set(['ev_start', 'ev_key', 'ev_click', 'ev_receive', 'ev_clone']);
+const HATS = new Set(['ev_start', 'ev_key', 'ev_click', 'ev_receive', 'ev_clone', 'cl_when_touch']);
 
 function wrapDeg(d) {
   let r = ((d + 180) % 360 + 360) % 360 - 180;

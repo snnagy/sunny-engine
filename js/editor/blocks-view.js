@@ -225,6 +225,7 @@ export function createBlocksView(ed, wrap) {
     const json = obj.scripts?.[0] ?? null;
     blockCtx.knownVars.clear();
     blockCtx.knownTargets.clear();
+    blockCtx.knownHitboxes.clear();
     rememberValues(json);
     quiet = true;
     Blockly.Events.disable();

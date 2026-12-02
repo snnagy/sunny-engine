@@ -16,12 +16,15 @@ Then open http://localhost:8173.
 
 ## Status
 
-Phases 1–4 done:
+Phases 1–5 done:
 - Home page with games, trash, light/dark themes, French and English
 - Editor: scenes, layers, scene view (move, resize, rotate, pan, zoom), image import,
   object panel (blocks, costumes, hitboxes, physics, camera), autosave, unlimited undo/redo
 - Game engine: 60 Hz loop, SAT collisions, platform physics, keyboard/mouse/gamepad input, following camera
 - Scratch-style blocks (Blockly, zelos look): events, motion, physics, looks, control, operators,
   variables (per object or for the whole game, savable in the browser), clones
+- Hitboxes of any shape: rectangle, circle, capsule, polygon (concave ones are cut into convex
+  pieces), automatic outline from the picture, per-costume hitboxes, mouse editing on the stage,
+  Collisions blocks (named hitboxes, attack / hurt zones, "when I touch")
 
 See [PLAN.md](PLAN.md) for the roadmap.

@@ -4,7 +4,7 @@
 // Types: none (ignored), static (never moves), kinematic (moves by its velocity only,
 // carries what stands on it), dynamic (gravity, collisions, bounce, friction).
 
-import { hitboxesOf, worldShape, collide, aabbOverlap } from './hitbox.js';
+import { hitboxesOf, worldShapes, collide, aabbOverlap } from './hitbox.js';
 
 export const GRAVITY = 2000;       // px/s² at gravity 100 %
 const MAX_FALL = 2200;             // px/s
@@ -23,7 +23,7 @@ export class PhysicsWorld {
   solidShapes(inst) {
     const out = [];
     for (const hb of hitboxesOf(inst, this.sizeOf(inst))) {
-      if (hb.enabled !== false && hb.kind === 'solid') out.push(worldShape(inst, hb));
+      if (hb.enabled !== false && hb.kind === 'solid') out.push(...worldShapes(inst, hb));
     }
     return out;
   }
@@ -129,14 +129,16 @@ export class PhysicsWorld {
     }
   }
 
-  // Are two instances touching? (any enabled hitbox, or only the named ones)
-  touching(a, b, { kindA = null, nameA = null } = {}) {
+  // Are two instances touching? Optional filters on the hitboxes of each side
+  // (by name or by kind), e.g. "my 'sword' hitbox touches an enemy's 'hurt' zone".
+  touching(a, b, { nameA = null, kindA = null, kindB = null, skipKindA = null } = {}) {
     for (const ha of hitboxesOf(a, this.sizeOf(a))) {
-      if (ha.enabled === false || (kindA && ha.kind !== kindA) || (nameA && ha.name !== nameA)) continue;
-      const sa = worldShape(a, ha);
-      for (const hbb of hitboxesOf(b, this.sizeOf(b))) {
-        if (hbb.enabled === false) continue;
-        if (collide(sa, worldShape(b, hbb))) return true;
+      if (ha.enabled === false || (kindA && ha.kind !== kindA) || (nameA && ha.name !== nameA) || (skipKindA && ha.kind === skipKindA)) continue;
+      const sa = worldShapes(a, ha);
+      for (const hb of hitboxesOf(b, this.sizeOf(b))) {
+        if (hb.enabled === false || (kindB && hb.kind !== kindB)) continue;
+        const sb = worldShapes(b, hb);
+        for (const x of sa) for (const y of sb) if (collide(x, y)) return true;
       }
     }
     return false;

@@ -17,16 +17,55 @@ export function autoHitbox(size) {
   return { id: 'auto', name: 'body', kind: 'solid', shape: { type: 'rect', w: size.w, h: size.h }, offset: { x: 0, y: 0 }, enabled: true, auto: true };
 }
 
+// Hitboxes active for the object's current costume (a hitbox can belong to one costume only).
 export function hitboxesOf(obj, size) {
-  return obj.hitboxes && obj.hitboxes.length ? obj.hitboxes : [autoHitbox(size)];
+  if (!obj.hitboxes || !obj.hitboxes.length) return [autoHitbox(size)];
+  const costume = obj.costumes?.[obj.currentCostume] ?? null;
+  return obj.hitboxes.filter((hb) => !hb.costume || hb.costume === costume);
 }
 
-function toWorld(obj, lx, ly) {
+// Rounded-end capsule as a convex polygon (w × h box, round on the short side), centered on 0,0.
+export function capsulePoints(w, h, seg = 6) {
+  const pts = [];
+  if (w >= h) {
+    const r = h / 2, cx = w / 2 - r;
+    for (let i = 0; i <= seg; i++) { const a = -Math.PI / 2 + (Math.PI * i) / seg; pts.push([cx + Math.cos(a) * r, Math.sin(a) * r]); }
+    for (let i = 0; i <= seg; i++) { const a = Math.PI / 2 + (Math.PI * i) / seg; pts.push([-cx + Math.cos(a) * r, Math.sin(a) * r]); }
+  } else {
+    const r = w / 2, cy = h / 2 - r;
+    for (let i = 0; i <= seg; i++) { const a = Math.PI + (Math.PI * i) / seg; pts.push([Math.cos(a) * r, -cy + Math.sin(a) * r]); }
+    for (let i = 0; i <= seg; i++) { const a = (Math.PI * i) / seg; pts.push([Math.cos(a) * r, cy + Math.sin(a) * r]); }
+  }
+  return pts;
+}
+
+// Outline of a hitbox in the object's own pixels (offset applied). null for circles.
+export function localOutline(hb) {
+  const o = hb.offset || { x: 0, y: 0 };
+  const sh = hb.shape;
+  let pts;
+  if (sh.type === 'circle') return null;
+  if (sh.type === 'polygon' && sh.points?.length >= 3) pts = sh.points;
+  else if (sh.type === 'capsule') pts = capsulePoints(sh.w, sh.h);
+  else { const hw = sh.w / 2, hh = sh.h / 2; pts = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]]; }
+  return pts.map(([x, y]) => [x + o.x, y + o.y]);
+}
+
+export function toWorld(obj, lx, ly) {
   const t = obj.transform;
   const x = lx * t.scaleX, y = ly * t.scaleY;
   const a = (t.rotation || 0) * DEG;
   const c = Math.cos(a), s = Math.sin(a);
   return [t.x + x * c - y * s, t.y + x * s + y * c];
+}
+
+// World point → the object's own pixels (inverse of toWorld).
+export function toLocal(obj, wx, wy) {
+  const t = obj.transform;
+  const a = -(t.rotation || 0) * DEG;
+  const dx = wx - t.x, dy = wy - t.y;
+  const x = dx * Math.cos(a) - dy * Math.sin(a), y = dx * Math.sin(a) + dy * Math.cos(a);
+  return [x / (t.scaleX || 1), y / (t.scaleY || 1)];
 }
 
 function polyAabb(pts) {
@@ -35,25 +74,36 @@ function polyAabb(pts) {
   return { x0, y0, x1, y1 };
 }
 
-// World-space shape: { type: 'poly', pts, cx, cy, aabb } or { type: 'circle', x, y, r, aabb }
-export function worldShape(obj, hb) {
-  const o = hb.offset || { x: 0, y: 0 };
-  const sh = hb.shape;
-  if (sh.type === 'circle') {
-    const [x, y] = toWorld(obj, o.x, o.y);
-    const r = sh.r * (Math.abs(obj.transform.scaleX) + Math.abs(obj.transform.scaleY)) / 2;
-    return { type: 'circle', x, y, r, aabb: { x0: x - r, y0: y - r, x1: x + r, y1: y + r } };
-  }
-  let local;
-  if (sh.type === 'polygon' && sh.points?.length >= 3) local = sh.points.map(([x, y]) => [x + o.x, y + o.y]);
-  else {
-    const hw = sh.w / 2, hh = sh.h / 2;
-    local = [[o.x - hw, o.y - hh], [o.x + hw, o.y - hh], [o.x + hw, o.y + hh], [o.x - hw, o.y + hh]];
-  }
-  const pts = local.map(([x, y]) => toWorld(obj, x, y));
+function polyShape(pts) {
   let cx = 0, cy = 0;
   for (const [x, y] of pts) { cx += x; cy += y; }
   return { type: 'poly', pts, cx: cx / pts.length, cy: cy / pts.length, aabb: polyAabb(pts) };
+}
+
+function circleShape(obj, hb) {
+  const o = hb.offset || { x: 0, y: 0 };
+  const [x, y] = toWorld(obj, o.x, o.y);
+  const r = hb.shape.r * (Math.abs(obj.transform.scaleX) + Math.abs(obj.transform.scaleY)) / 2;
+  return { type: 'circle', x, y, r, aabb: { x0: x - r, y0: y - r, x1: x + r, y1: y + r } };
+}
+
+// The whole outline in world space (for drawing, clicks and bounds):
+// { type: 'poly', pts, cx, cy, aabb } or { type: 'circle', x, y, r, aabb }
+export function worldShape(obj, hb) {
+  if (hb.shape.type === 'circle') return circleShape(obj, hb);
+  return polyShape(localOutline(hb).map(([x, y]) => toWorld(obj, x, y)));
+}
+
+// Convex pieces in world space, for collisions. A concave polygon is stored with its
+// convex `parts` (computed by the editor).
+export function worldShapes(obj, hb) {
+  const sh = hb.shape;
+  if (sh.type === 'circle') return [circleShape(obj, hb)];
+  if (sh.type === 'polygon' && sh.parts?.length) {
+    const o = hb.offset || { x: 0, y: 0 };
+    return sh.parts.map((part) => polyShape(part.map(([x, y]) => toWorld(obj, x + o.x, y + o.y))));
+  }
+  return [worldShape(obj, hb)];
 }
 
 export function aabbOverlap(a, b) {

@@ -971,3 +971,7 @@ body.player {
 .insp-tabs { gap: 4px; }
 body.editor.blocks-mode { grid-template-columns: 0 1fr auto; }
 body.editor.blocks-mode .scenes { display: none; }
+
+/* Phase 5: hitbox cards */
+.hb-card { border: 3px solid transparent; transition: border-color var(--fast); }
+.hb-card.selected { border-color: var(--accent); }

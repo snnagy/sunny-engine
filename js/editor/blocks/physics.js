@@ -1,5 +1,5 @@
-// Physics: speed, gravity, ground, walls, touching.
-import { stack, reporter, boolean, num, opts, drop, objectOptions } from './kit.js';
+// Physics: speed, gravity, ground, walls.
+import { stack, reporter, boolean, num, opts } from './kit.js';
 
 export default () => ({
   id: 'physics',
@@ -16,6 +16,5 @@ export default () => ({
     stack('ph_type', 'blocks.ph_type', [opts('TYPE', ['dynamic', 'static', 'kinematic', 'none'])]),
     boolean('ph_on_ground', 'blocks.ph_on_ground'),
     boolean('ph_on_wall', 'blocks.ph_on_wall'),
-    boolean('ph_touching', 'blocks.ph_touching', [drop('TARGET', objectOptions({ mouse: true }))]),
   ],
 });

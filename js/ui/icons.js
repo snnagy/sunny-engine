@@ -68,6 +68,8 @@ const PATHS = {
   physKinematic: '<rect x="5" y="14" width="14" height="5" rx="1.5"/><path d="M2.5 9h6M2.5 9l2.5-2.5M2.5 9 5 11.5M21.5 9h-6M21.5 9 19 6.5M21.5 9 19 11.5"/>',
   camera: '<rect x="2.5" y="6.5" width="13" height="11" rx="2.5"/><path d="m15.5 10.5 6-3.5v10l-6-3.5z"/>',
   square: '<rect x="5" y="5" width="14" height="14" rx="2.5"/>',
+  capsule: '<rect x="3" y="7" width="18" height="10" rx="5"/>',
+  polygon: '<path d="M5 6.5 12 3l7 5-2 10H8.5L4 13z"/><circle cx="5" cy="6.5" r="1.3" fill="currentColor"/><circle cx="19" cy="8" r="1.3" fill="currentColor"/><circle cx="8.5" cy="18" r="1.3" fill="currentColor"/>',
   circle: '<circle cx="12" cy="12" r="7.5"/>',
   magic: '<path d="m4 20 11-11"/><path d="m13 7 2-2 4 4-2 2z"/><path d="M6 4v3M4.5 5.5h3M18 15v3M16.5 16.5h3M10 2.5v2M9 3.5h2"/>',
   open: '<path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/>',

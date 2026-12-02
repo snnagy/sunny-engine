@@ -13,6 +13,7 @@ export const blockCtx = {
   // by its dropdown (e.g. an object that was renamed since).
   knownVars: new Set(),
   knownTargets: new Set(),
+  knownHitboxes: new Set(),
 };
 
 // Collect dropdown values used in saved scripts (called before loading them).
@@ -21,6 +22,7 @@ export function rememberValues(json) {
     if (!b || typeof b !== 'object') return;
     if (b.fields?.VAR) blockCtx.knownVars.add(b.fields.VAR);
     if (b.fields?.TARGET) blockCtx.knownTargets.add(b.fields.TARGET);
+    if (b.fields?.HB) blockCtx.knownHitboxes.add(b.fields.HB);
     for (const v of Object.values(b)) if (v && typeof v === 'object') walk(v);
   };
   walk(json);
@@ -70,6 +72,16 @@ export function variableOptions() {
     for (const v of o?.variables ?? []) list.push([v.name, v.name]);
     for (const v of p?.globals.variables ?? []) if (!list.some((x) => x[1] === v.name)) list.push([v.name, v.name]);
     return withCurrent(this, list, blockCtx.knownVars);
+  };
+}
+
+// Hitbox names of the object being edited ("body" when it has none).
+export function hitboxOptions() {
+  return function () {
+    const list = [];
+    for (const hb of blockCtx.object()?.hitboxes ?? []) if (!list.some((o) => o[1] === hb.name)) list.push([hb.name, hb.name]);
+    if (!list.length) list.push([t('hitbox.body'), 'body']);
+    return withCurrent(this, list, blockCtx.knownHitboxes);
   };
 }
 

@@ -56,7 +56,13 @@ const ed = {
   selected: () => (ed.selectedId && ed.scene()?.objects.find((o) => o.id === ed.selectedId)) || null,
   change: (label, fn, opts) => history.change(label, fn, opts),
   select(id) {
+    if (id !== ed.selectedId) ed.selectedHitboxId = null;
     ed.selectedId = id;
+    renderAll();
+  },
+  selectedHitboxId: null,
+  selectHitbox(id) {
+    ed.selectedHitboxId = id;
     renderAll();
   },
   activeLayer() {
@@ -360,6 +366,8 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && ed.playing) { setPlaying(false); return; }
   if (ed.playing) return;
 
+  if (ed.hitboxEditor?.key(e)) { e.preventDefault(); return; }
+  if (!mod && k === 'f') { sceneView.frameSelected(); return; }
   const obj = ed.selected();
   if (e.key === 'Escape' && obj) { ed.select(null); return; }
   if (!obj) return;
