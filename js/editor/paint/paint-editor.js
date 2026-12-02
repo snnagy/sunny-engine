@@ -184,6 +184,16 @@ export async function openPaintEditor(ed, options) {
   }
 
   async function loadCostume() {
+    if (options.asset) {
+      nameInput.value = options.name || t('paint.drawing');
+      dirty = false;
+      await startMode('pixel', { image: null, source: null });
+      mode.setSize(options.pixelSize || 128, options.pixelSize || 128);
+      undoStack = []; pushSnapshot(); dirty = false;
+      renderProps();
+      strip.replaceChildren();
+      return;
+    }
     const o = findObj();
     const meta = index != null && o ? P.assets.images.find((a) => a.id === o.costumes[index]) : null;
     nameInput.value = meta?.name || (o ? `${t('paint.costume')} ${(o.costumes.length || 0) + (index == null ? 1 : 0)}` : t('paint.drawing'));
@@ -199,11 +209,12 @@ export async function openPaintEditor(ed, options) {
   // ---------- Saving ----------
 
   async function commit() {
-    if (!dirty && index != null) return true;
+    if (!dirty && index != null && !options.asset) return true;
     const out = await mode.exportImage();
     if (!out) { toast(t('paint.empty'), { iconName: 'alert' }); return false; }
     const name = nameInput.value.trim() || t('paint.costume');
     const meta = await saveImageBlob(P.id, out.blob, { name, width: out.width, height: out.height, source: out.source });
+    if (options.asset) { options.onSave?.(meta); dirty = false; return true; }
     let o = findObj() || (createdObjectId && ed.scene().objects.find((x) => x.id === createdObjectId));
     if (!o && options.newObject) {
       const scene = ed.scene();

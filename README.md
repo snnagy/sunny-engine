@@ -16,7 +16,7 @@ Then open http://localhost:8173.
 
 ## Status
 
-Phases 1–6 done:
+Phases 1–7 done:
 - Home page with games, trash, light/dark themes, French and English
 - Editor: scenes, layers, scene view (move, resize, rotate, pan, zoom), image import,
   object panel (blocks, costumes, hitboxes, physics, camera), autosave, unlimited undo/redo
@@ -29,5 +29,9 @@ Phases 1–6 done:
 - Costume painter (Paper.js): vector and pixel modes, Scratch-like tools, layers, gradients,
   the Negative tool (a shape that cuts holes in its group, non-destructive until applied),
   onion skin, PNG export, animated GIF import, animations with speed and loop + blocks
+- Tile levels: tilesets (imported or drawn), smart terrains (top + inside, 16 edges), per-tile
+  collisions (solid, slopes, one-way platforms, spikes), several tile grids per scene, parallax layers
+- Interface elements fixed on screen (texts showing {variables}, bars, buttons, panels), dialog box,
+  questions, pause; sounds and background music; camera blocks; scene changes
 
 See [PLAN.md](PLAN.md) for the roadmap.

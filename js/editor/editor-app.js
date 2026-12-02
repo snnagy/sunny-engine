@@ -4,9 +4,9 @@
 import { startPage } from '../ui/page.js';
 import { t } from '../core/i18n.js';
 import { getProject, saveProject } from '../core/storage.js';
-import { createScene, createGameObject, duplicateScene, uniqueName, uid } from '../core/project.js';
+import { createScene, createGameObject, createUiObject, duplicateScene, uniqueName, uid } from '../core/project.js';
 import { History } from '../core/history.js';
-import { importImageFile, isImageFile, onImageLoad, getImage, saveImageBlob } from '../core/assets.js';
+import { importImageFile, isImageFile, onImageLoad, getImage, saveImageBlob, loadSoundData } from '../core/assets.js';
 import { decodeGifFrames } from './paint/gif.js';
 import { openPaintEditor } from './paint/paint-editor.js';
 import { drawSceneObjects } from '../runtime/renderer2d.js';
@@ -22,6 +22,7 @@ import { createObjectsBar } from './objects-bar.js';
 import { createInspector } from './inspector.js';
 import { createLayersPanel } from './layers.js';
 import { createBlocksView } from './blocks-view.js';
+import { createLevelEditor } from './level-editor.js';
 
 const $ = (id) => document.getElementById(id);
 const ui = {
@@ -52,12 +53,14 @@ const ed = {
   project,
   history,
   playing: false,
+  tileMode: false,
   selectedId: null,
   view: 'scene', // 'scene' or 'blocks' (what the middle area shows)
   scene: () => project.scenes.find((s) => s.id === currentSceneId) ?? project.scenes[0],
   selected: () => (ed.selectedId && ed.scene()?.objects.find((o) => o.id === ed.selectedId)) || null,
   change: (label, fn, opts) => history.change(label, fn, opts),
   select(id) {
+    if (id) ed.tileMode = false;
     if (id !== ed.selectedId) ed.selectedHitboxId = null;
     ed.selectedId = id;
     renderAll();
@@ -80,6 +83,16 @@ const ed = {
   pickImages,
   viewCenter: () => sceneView.center(),
   openPaint: (opts) => openPaintEditor(ed, opts),
+  addUi(kind) {
+    const scene = ed.scene();
+    const { width, height } = project.settings;
+    const pos = { text: [150, 40], bar: [130, 90], button: [width / 2, height / 2], panel: [width / 2, height - 90] }[kind];
+    const o = createUiObject(kind, uniqueName(t(`ui.kind.${kind}`), scene.objects.map((x) => x.name)), ed.activeLayer().id,
+      kind === 'button' ? { text: t('ui.defaultButton') } : kind === 'panel' ? { text: t('ui.defaultPanel') } : kind === 'text' ? { text: t('blocks.def.score') } : {});
+    [o.transform.x, o.transform.y] = pos.map(Math.round);
+    ed.change('add interface', () => { scene.objects.push(o); });
+    ed.select(o.id);
+  },
   importImages,
   renameObject,
   objectMenu,
@@ -130,6 +143,8 @@ const layersPanel = createLayersPanel(ed, ui.stageWrap);
 const objectsBar = createObjectsBar(ed, ui.objects);
 const inspector = createInspector(ed, ui.inspector);
 const blocksView = createBlocksView(ed, ui.stageWrap);
+const levelEditor = createLevelEditor(ed, ui.stageWrap);
+ed.levelEditor = levelEditor.api;
 ed.sceneThumb = (scene) => sceneThumb(scene);
 
 let imageRenderQueued = false;
@@ -188,7 +203,7 @@ function setPlaying(on) {
     fitGameCanvas();
     blocksView.flush();
     blocksView.clearErrors();
-    engine = new Engine({ project, canvas: gameCanvas, getImage });
+    engine = new Engine({ project, canvas: gameCanvas, getImage, loadSound: loadSoundData, texts: (k) => t(`game.${k}`) });
     engine.interpreter.onError = (objectId, blockId) => {
       blocksView.markError(objectId, blockId);
       const obj = project.scenes.flatMap((s) => s.objects).find((o) => o.id === objectId);
@@ -387,6 +402,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && ed.playing) { setPlaying(false); return; }
   if (ed.playing) return;
 
+  if (ed.levelEditor?.key(e)) { e.preventDefault(); return; }
   if (ed.hitboxEditor?.key(e)) { e.preventDefault(); return; }
   if (!mod && k === 'f') { sceneView.frameSelected(); return; }
   const obj = ed.selected();
@@ -413,7 +429,7 @@ function sceneThumb(scene) {
   cx.fillStyle = backgroundColor;
   cx.fillRect(0, 0, c.width, c.height);
   cx.setTransform(k, 0, 0, k, 0, 0);
-  drawSceneObjects(cx, project, scene, getImage);
+  drawSceneObjects(cx, project, scene, getImage, { x: 0, y: 0 }, { withFixed: true });
   return c;
 }
 
@@ -551,6 +567,7 @@ function renderAll() {
   objectsBar.render();
   inspector.render();
   blocksView.render();
+  levelEditor.render();
   layersPanel.render();
   renderSettings();
   sceneView.request();
@@ -558,3 +575,4 @@ function renderAll() {
 
 setSaveState('saved');
 renderAll();
+window.sunnyEditor = ed; // handy for debugging from the browser console

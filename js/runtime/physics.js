@@ -5,6 +5,7 @@
 // carries what stands on it), dynamic (gravity, collisions, bounce, friction).
 
 import { hitboxesOf, worldShapes, collide, aabbOverlap } from './hitbox.js';
+import { tileShapesIn } from './tilemap.js';
 
 export const GRAVITY = 2000;       // px/s² at gravity 100 %
 const MAX_FALL = 2200;             // px/s
@@ -18,6 +19,22 @@ export function makeBody() {
 export class PhysicsWorld {
   constructor({ sizeOf }) {
     this.sizeOf = sizeOf; // (instance) → { w, h } of its current costume
+    this.tilemaps = [];   // [{ tm, ts, pseudo }] set by the engine
+    this.dt = 1 / 60;
+  }
+
+  // Solid tiles around an instance, as extra "others" for resolve().
+  tileOthers(inst) {
+    if (!this.tilemaps.length) return [];
+    const mine = this.solidShapes(inst);
+    if (!mine.length) return [];
+    const box = mine.reduce((b, s) => ({ x0: Math.min(b.x0, s.aabb.x0), y0: Math.min(b.y0, s.aabb.y0), x1: Math.max(b.x1, s.aabb.x1), y1: Math.max(b.y1, s.aabb.y1) }), { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity });
+    box.x0 -= 2; box.y0 -= 2; box.x1 += 2; box.y1 += 2;
+    const out = [];
+    for (const { tm, ts, pseudo } of this.tilemaps) {
+      for (const t of tileShapesIn(tm, ts, box)) if (t.kind === 'solid') out.push({ inst: pseudo, shapes: [t.shape], oneway: t.oneway });
+    }
+    return out;
   }
 
   solidShapes(inst) {
@@ -29,6 +46,7 @@ export class PhysicsWorld {
   }
 
   step(dt, instances) {
+    this.dt = dt;
     const active = instances.filter((i) => !i.hidden && i.physics && i.physics.type !== 'none');
 
     // 1. Kinematic bodies move first; remember how far, to carry riders.
@@ -87,8 +105,9 @@ export class PhysicsWorld {
     const bounce = Math.max(0, Math.min(1, d.physics.bounce ?? 0));
     for (let iter = 0; iter < 4; iter++) {
       let pushed = false;
+      const all = this.tilemaps.length ? [...others, ...this.tileOthers(d)] : others;
       for (const mine of this.solidShapes(d)) {
-        for (const o of others) {
+        for (const o of all) {
           if (!o.shapes) continue;
           for (const theirs of o.shapes) {
             if (!aabbOverlap(mine.aabb, theirs.aabb)) continue;
@@ -96,6 +115,8 @@ export class PhysicsWorld {
             if (!hit) continue;
             const other = o.inst;
             const { nx, ny, depth } = hit;
+            // One-way platforms only stop you when you land on them from above.
+            if (o.oneway && !(ny < -0.5 && b.vy >= 0 && depth <= b.vy * this.dt + 6)) continue;
             if (other.physics.type === 'dynamic') {
               // Share the push according to mass.
               const md = d.physics.mass || 1, mo = other.physics.mass || 1;
@@ -132,6 +153,7 @@ export class PhysicsWorld {
   // Are two instances touching? Optional filters on the hitboxes of each side
   // (by name or by kind), e.g. "my 'sword' hitbox touches an enemy's 'hurt' zone".
   touching(a, b, { nameA = null, kindA = null, kindB = null, skipKindA = null } = {}) {
+    if (b.isTilemap) return this.touchingTiles(a, b, { nameA, kindA, kindB, skipKindA });
     for (const ha of hitboxesOf(a, this.sizeOf(a))) {
       if (ha.enabled === false || (kindA && ha.kind !== kindA) || (nameA && ha.name !== nameA) || (skipKindA && ha.kind === skipKindA)) continue;
       const sa = worldShapes(a, ha);
@@ -139,6 +161,20 @@ export class PhysicsWorld {
         if (hb.enabled === false || (kindB && hb.kind !== kindB)) continue;
         const sb = worldShapes(b, hb);
         for (const x of sa) for (const y of sb) if (collide(x, y)) return true;
+      }
+    }
+    return false;
+  }
+
+  touchingTiles(a, tile, { nameA, kindA, kindB, skipKindA }) {
+    for (const ha of hitboxesOf(a, this.sizeOf(a))) {
+      if (ha.enabled === false || (kindA && ha.kind !== kindA) || (nameA && ha.name !== nameA) || (skipKindA && ha.kind === skipKindA)) continue;
+      for (const sa of worldShapes(a, ha)) {
+        const box = { x0: sa.aabb.x0 - 1, y0: sa.aabb.y0 - 1, x1: sa.aabb.x1 + 1, y1: sa.aabb.y1 + 1 };
+        for (const t of tileShapesIn(tile.tm, tile.ts, box)) {
+          if (kindB && t.kind !== kindB) continue;
+          if (collide(sa, t.shape)) return true;
+        }
       }
     }
     return false;

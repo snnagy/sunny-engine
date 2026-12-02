@@ -4,7 +4,7 @@
 import { h, onContext, editInPlace } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { t } from '../core/i18n.js';
-import { getImageUrl, opaqueBounds, getImage, preloadImages } from '../core/assets.js';
+import { getImageUrl, opaqueBounds, getImage, preloadImages, importSoundFile, isSoundFile, soundUrl } from '../core/assets.js';
 import { autoContour, convexParts } from '../core/geometry.js';
 import { toast } from '../ui/toast.js';
 import { uid, createAnimation } from '../core/project.js';
@@ -17,6 +17,7 @@ const TABS = [
   { id: 'blocks', icon: 'puzzle', label: 'inspector.blocks' },
   { id: 'costumes', icon: 'costume', label: 'inspector.costumes' },
   { id: 'hitbox', icon: 'hitbox', label: 'inspector.hitbox' },
+  { id: 'sounds', icon: 'sound', label: 'inspector.sounds' },
   { id: 'settings', icon: 'sliders', label: 'inspector.settings' },
 ];
 
@@ -105,6 +106,7 @@ export function createInspector(ed, el) {
       { min: 1, max: 2000, suffix: '%' });
 
     return [
+      ...(obj.ui ? buildUi(obj) : []),
       h('label', { class: 'field' }, h('span', {}, t('settings.name')), name),
       h('div', { class: 'field-row' },
         numberField('X', () => Math.round(tr().x), (v) => edit('move', (o) => { o.transform.x = Math.round(v); })),
@@ -118,10 +120,101 @@ export function createInspector(ed, el) {
       h('details', { class: 'more' },
         h('summary', {}, h('span', { html: icon('chevronDown') }), t('settings.more')),
         h('div', { class: 'field-row' }, pct('scaleX'), pct('scaleY')),
-        switchField(t('inspector.template'), () => !!ed.selected()?.isTemplate, (on) => edit('template', (o) => { o.isTemplate = on; }))),
+        switchField(t('inspector.template'), () => !!ed.selected()?.isTemplate, (on) => edit('template', (o) => { o.isTemplate = on; })),
+        switchField(t('inspector.fixed'), () => !!ed.selected()?.fixed, (on) => edit('fixed', (o) => { o.fixed = on; }))),
       ...buildPhysics(obj, edit),
       ...buildCamera(obj),
     ];
+  }
+
+  // ---------- Interface element (Settings tab, for texts / bars / buttons / panels) ----------
+
+  function buildUi(obj) {
+    const u = () => ed.selected()?.ui ?? obj.ui;
+    const editU = (label, fn, opts) => ed.change(label, () => fn(ed.selected().ui), opts);
+    const kind = obj.ui.kind;
+    const out = [subTitle('tText', t(`ui.kind.${kind}`))];
+    if (kind !== 'bar') {
+      const ta = h('textarea', { class: 'input ui-text', rows: 2, maxLength: 400 });
+      ta.addEventListener('input', () => editU('ui text', (x) => { x.text = ta.value; }, { merge: `uitext-${obj.id}` }));
+      refreshers.push(() => { if (document.activeElement !== ta) ta.value = u().text ?? ''; });
+      out.push(h('label', { class: 'field' }, h('span', {}, t('ui.text')), ta), h('p', { class: 'hint' }, t('ui.textHint')));
+      out.push(sliderField(t('ui.fontSize'), 'tText', () => u().fontSize, (v, merge) => editU('font size', (x) => { x.fontSize = v; }, { merge }), { min: 8, max: 120, unit: ' px', merge: `fs-${obj.id}` }));
+    } else {
+      const varSel = h('select', { class: 'input' });
+      varSel.addEventListener('change', () => editU('bar variable', (x) => { x.bindVar = varSel.value; }));
+      refreshers.push(() => {
+        const names = [...(ed.selected()?.variables ?? []), ...ed.project.globals.variables].map((v) => v.name);
+        varSel.replaceChildren(h('option', { value: '' }, t('ui.noVar')), ...[...new Set(names)].map((n) => h('option', { value: n }, n)));
+        varSel.value = u().bindVar || '';
+      });
+      out.push(h('div', { class: 'field-row' },
+        numberField(t('ui.value'), () => u().value, (v) => editU('bar value', (x) => { x.value = v; }), { step: 1 }),
+        numberField(t('ui.max'), () => u().max, (v) => editU('bar max', (x) => { x.max = Math.max(1, v); }), { min: 1 })),
+        h('label', { class: 'field' }, h('span', {}, t('ui.bindVar')), varSel));
+    }
+    const color = (label, key) => {
+      const input = h('input', { class: 'input color-input', type: 'color' });
+      input.addEventListener('input', () => editU('ui color', (x) => { x[key] = input.value; }, { merge: `uic-${obj.id}-${key}` }));
+      const none = h('input', { type: 'checkbox' });
+      none.addEventListener('change', () => editU('ui color', (x) => { x[key] = none.checked ? (x[key] || input.value) : null; }));
+      refreshers.push(() => { const v = u()[key]; if (document.activeElement !== input) input.value = v || '#000000'; none.checked = !!v; });
+      return h('label', { class: 'field ui-color' }, h('span', {}, label), h('div', { class: 'slider-row' }, input, ['bg', 'outline'].includes(key) ? none : ''));
+    };
+    out.push(h('div', { class: 'field-row' },
+      color(t(kind === 'bar' ? 'ui.fill' : 'ui.color'), 'color'),
+      color(t('ui.bg'), 'bg'),
+      kind === 'text' ? color(t('ui.outline'), 'outline') : ''));
+    out.push(h('details', { class: 'more' },
+      h('summary', {}, h('span', { html: icon('chevronDown') }), t('settings.more')),
+      h('div', { class: 'field-row' },
+        numberField(t('inspector.width'), () => u().w, (v) => editU('ui size', (x) => { x.w = Math.max(4, v); }), { min: 4, max: 4000 }),
+        numberField(t('inspector.height'), () => u().h, (v) => editU('ui size', (x) => { x.h = Math.max(4, v); }), { min: 4, max: 4000 })),
+      numberField(t('ui.radius'), () => u().radius ?? 0, (v) => editU('ui radius', (x) => { x.radius = Math.max(0, v); }), { min: 0, max: 400 })));
+    return out;
+  }
+
+  // ---------- Sounds tab ----------
+
+  function buildSounds() {
+    const box = h('div', { class: 'sound-list' });
+    const fileIn = h('input', { type: 'file', accept: 'audio/*', multiple: true, hidden: true });
+    fileIn.addEventListener('change', async () => {
+      const metas = [];
+      for (const f of [...fileIn.files].filter(isSoundFile)) metas.push(await importSoundFile(ed.project.id, f));
+      if (!metas.length) return;
+      ed.change('add sounds', () => {
+        ed.project.assets.sounds.push(...metas);
+        const o = ed.selected();
+        (o.sounds ||= []).push(...metas.map((m) => m.id));
+      });
+    });
+    let playing = null;
+    refreshers.push(() => {
+      const o = ed.selected();
+      if (!o) return;
+      const rows = (o.sounds || []).map((id) => {
+        const meta = ed.project.assets.sounds.find((m) => m.id === id);
+        const play = h('button', { class: 'btn-icon', html: icon('play'), 'aria-label': t('ui.listen'), dataset: { tip: t('ui.listen') },
+          onclick: async () => {
+            playing?.pause();
+            const url = await soundUrl(id);
+            if (!url) return;
+            playing = new Audio(url);
+            playing.play().catch(() => {});
+          } });
+        const del = h('button', { class: 'btn-icon', html: icon('trash'), 'aria-label': t('action.delete'), dataset: { tip: t('action.delete') },
+          onclick: () => ed.change('remove sound', () => { const ob = ed.selected(); ob.sounds = ob.sounds.filter((x) => x !== id); }) });
+        return h('div', { class: 'sound-row' }, play,
+          h('span', { class: 'sound-name' }, meta?.name ?? '?'),
+          h('span', { class: 'sound-dur' }, meta?.duration ? `${meta.duration.toFixed(1)} s` : ''), del);
+      });
+      box.replaceChildren(...rows,
+        rows.length ? '' : h('div', { class: 'empty-note' }, h('span', { html: icon('sound') }), h('span', {}, t('ui.noSounds'))),
+        h('button', { class: 'btn', html: icon('plus'), onclick: () => fileIn.click() }, t('ui.addSound')),
+        fileIn);
+    });
+    return [box];
   }
 
   // ---------- Physics and camera (Settings tab) ----------
@@ -511,7 +604,7 @@ export function createInspector(ed, el) {
     if (key !== builtFor) {
       builtFor = key;
       refreshers = [];
-      body.replaceChildren(...(tab === 'blocks' ? buildBlocksSide() : tab === 'costumes' ? buildCostumes() : tab === 'hitbox' ? buildHitboxes() : buildSettings(obj)));
+      body.replaceChildren(...(tab === 'blocks' ? buildBlocksSide() : tab === 'costumes' ? buildCostumes() : tab === 'hitbox' ? buildHitboxes() : tab === 'sounds' ? buildSounds() : buildSettings(obj)));
     }
     refreshers.forEach((fn) => fn());
   }

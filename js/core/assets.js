@@ -54,6 +54,41 @@ export async function importImageFile(projectId, file) {
   return { id, name, width: w, height: h, mime: blob.type || file.type };
 }
 
+export function isSoundFile(file) {
+  return file && /^audio\//.test(file.type);
+}
+
+// Store a sound file; metadata { id, name, duration, mime } goes to project.assets.sounds.
+export async function importSoundFile(projectId, file) {
+  const url = URL.createObjectURL(file);
+  const duration = await new Promise((res) => {
+    const a = new Audio();
+    a.preload = 'metadata';
+    a.onloadedmetadata = () => res(Number.isFinite(a.duration) ? Math.round(a.duration * 100) / 100 : 0);
+    a.onerror = () => res(0);
+    a.src = url;
+  });
+  URL.revokeObjectURL(url);
+  const id = uid('snd');
+  await putAsset({ id, projectId, blob: file, mime: file.type });
+  return { id, name: (file.name || '').replace(/\.[^.]+$/, '').slice(0, 40), duration, mime: file.type };
+}
+
+// Raw bytes of a stored sound (the game engine decodes them).
+export async function loadSoundData(id) {
+  const rec = await getAsset(id);
+  return rec?.blob ? rec.blob.arrayBuffer() : null;
+}
+
+const soundUrls = new Map();
+export async function soundUrl(id) {
+  if (soundUrls.has(id)) return soundUrls.get(id);
+  const rec = await getAsset(id);
+  const u = rec?.blob ? URL.createObjectURL(rec.blob) : null;
+  soundUrls.set(id, u);
+  return u;
+}
+
 // Save a picture made in the paint editor. Assets never change once saved: editing a
 // costume creates a new asset, so undo simply points back to the old one.
 // `source` keeps what is needed to edit it again: { kind: 'vector', layers: [...] } or { kind: 'pixel' }.

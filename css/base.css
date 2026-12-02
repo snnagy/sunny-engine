@@ -1071,3 +1071,81 @@ body.painting { overflow: hidden; }
 .anim-x { position: absolute; top: -6px; inset-inline-end: -6px; width: 18px; height: 18px; display: none; place-items: center; border-radius: 50%; background: var(--danger); color: #fff; }
 .anim-x .icon { width: 12px; height: 12px; stroke-width: 3; }
 .anim-frame:not(.add):hover .anim-x { display: grid; }
+
+/* =========================================================
+   Phase 7: tiles, interface elements, sounds, game questions
+   ========================================================= */
+
+.tiles-chip { inset-inline-start: auto; inset-inline-end: 12px; }
+.stage-chip[aria-pressed='true'] { background: var(--accent); color: var(--accent-ink); }
+.stage-chip[aria-pressed='true'] .icon { color: var(--accent-ink); }
+body.tile-mode .stage-fab { bottom: 228px; }
+
+.tile-panel {
+  position: absolute;
+  inset-inline: 12px;
+  bottom: 12px;
+  z-index: 15;
+  max-height: 46%;
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 10px;
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-3);
+  animation: rise var(--slow) var(--ease);
+}
+.tile-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tile-top .spacer { flex: 1; }
+.tile-top .sep { width: 2px; height: 28px; background: var(--border); margin: 0 4px; }
+.tm-select { width: auto; min-width: 120px; min-height: 40px; }
+.paint-tool.small { width: 40px; height: 40px; }
+.paint-tool.small .icon { width: 20px; height: 20px; }
+.tile-more { position: relative; margin: 0; }
+.tile-more-body { position: absolute; bottom: 48px; inset-inline-end: 0; width: 280px; padding: 12px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-3); z-index: 2; }
+.input.mini { width: 80px; }
+.tile-palette { display: flex; flex-wrap: wrap; gap: 4px; overflow-y: auto; min-height: 48px; }
+.tile-pick { position: relative; padding: 2px; border: 2px solid transparent; border-radius: 8px; background: repeating-conic-gradient(var(--surface-3) 0 25%, var(--surface) 0 50%) 0 0 / 8px 8px; }
+.tile-pick[aria-pressed='true'] { border-color: var(--accent-2); box-shadow: 0 0 0 2px var(--accent); }
+.tile-thumb { display: block; width: 40px; height: 40px; image-rendering: pixelated; border-radius: 4px; }
+.tile-pick.terrain { border-style: dashed; border-color: var(--border-strong); }
+.terrain-badge { position: absolute; top: -6px; inset-inline-end: -6px; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; background: var(--accent); color: var(--accent-ink); }
+.terrain-badge .icon { width: 13px; height: 13px; }
+.terrain-add { display: flex; gap: 6px; flex-wrap: wrap; }
+.tile-empty { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px; font-weight: 750; color: var(--text-muted); }
+.tile-empty > span:first-child .icon { width: 32px; height: 32px; }
+
+/* collision badges on tiles: shape + pattern, never color only */
+.coll-badge { position: absolute; inset: 2px; border-radius: 4px; pointer-events: none; }
+.coll-solid { background: repeating-linear-gradient(45deg, rgba(0,114,178,.55) 0 3px, transparent 3px 7px); outline: 2px solid #0072B2; outline-offset: -2px; }
+.coll-slopeR { background: linear-gradient(to top left, rgba(0,114,178,.6) 50%, transparent 50%); }
+.coll-slopeL { background: linear-gradient(to top right, rgba(0,114,178,.6) 50%, transparent 50%); }
+.coll-oneway { border-top: 5px dashed #009E73; }
+.coll-spikes { background: repeating-linear-gradient(-45deg, rgba(213,94,0,.7) 0 4px, transparent 4px 8px); outline: 2px dotted #D55E00; outline-offset: -2px; }
+
+.ui-text { min-height: 60px; padding: 10px 12px; resize: vertical; }
+.ui-color .slider-row input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent-2); }
+
+.sound-list { display: flex; flex-direction: column; gap: 8px; }
+.sound-row { display: flex; align-items: center; gap: 6px; padding: 4px; border-radius: var(--r-md); background: var(--surface-2); }
+.sound-name { flex: 1; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sound-dur { color: var(--text-muted); font-size: .85rem; font-weight: 700; }
+
+/* "ask and wait" box over the running game */
+.game-ask {
+  position: absolute;
+  inset-inline: 10%;
+  bottom: 6%;
+  z-index: 30;
+  display: flex; align-items: flex-end; gap: 10px;
+  padding: 14px;
+  border-radius: var(--r-lg);
+  background: rgba(255, 255, 255, .96);
+  color: #2E2117;
+  box-shadow: var(--shadow-3);
+  border: 3px solid #FFB400;
+  font-weight: 800;
+}
+.game-ask label { flex: 1; display: flex; flex-direction: column; gap: 6px; }
+.game-ask .input { background: #fff; color: #2E2117; }
+.player-stage { position: relative; }

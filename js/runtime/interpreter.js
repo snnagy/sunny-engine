@@ -6,6 +6,7 @@
 import { objectSize } from './renderer2d.js';
 import { hitboxesOf, worldShape, pointInShape } from './hitbox.js';
 import { makeBody } from './physics.js';
+import { key as cellKey, resolveTile, rowFull, clearRow } from './tilemap.js';
 
 const DEG = Math.PI / 180;
 const MAX_CLONES = 300;
@@ -37,6 +38,7 @@ export class Interpreter {
     this.timerStart = 0;
     this.onError = null;            // (objectId, blockId, error) → void
     this.saveKey = `sunny.save.${engine.project.id}.`;
+    this.answer = '';
   }
 
   // ---------- Compilation ----------
@@ -159,6 +161,22 @@ export class Interpreter {
       }
 
       case 'va_get': { const name = f.VAR; return (c) => this.getVar(c.inst, name); }
+
+      // ----- Levels -----
+      case 'lv_get_tile': {
+        const tmName = f.TM, col = V('COL'), row = V('ROW');
+        return (c) => { const t = this.tilemap(tmName); return t ? resolveTile(t.tm, t.ts, Math.floor(num(col(c))), Math.floor(num(row(c)))) + 1 : 0; };
+      }
+      case 'lv_row_full': { const tmName = f.TM, row = V('ROW'); return (c) => { const t = this.tilemap(tmName); return !!t && rowFull(t.tm, Math.floor(num(row(c)))); }; }
+      case 'lv_col_at': { const tmName = f.TM, x = V('X'); return (c) => Math.floor(num(x(c)) / this.tileSize(tmName)); }
+      case 'lv_row_at': { const tmName = f.TM, y = V('Y'); return (c) => Math.floor(num(y(c)) / this.tileSize(tmName)); }
+      case 'lv_cell_x': { const tmName = f.TM, col = V('COL'); return (c) => (Math.floor(num(col(c))) + 0.5) * this.tileSize(tmName); }
+      case 'lv_cell_y': { const tmName = f.TM, row = V('ROW'); return (c) => (Math.floor(num(row(c))) + 0.5) * this.tileSize(tmName); }
+      case 'lv_scene_name': return () => this.engine.scene.name;
+
+      // ----- Interface -----
+      case 'ui_answer': return () => this.answer;
+      case 'ui_paused': return () => this.engine.paused;
 
       default:
         return () => 0; // unknown reporter: harmless
@@ -337,6 +355,86 @@ export class Interpreter {
       case 'co_clone': { const target = f.TARGET; return (c) => { this.cloneOf(c.inst, target); }; }
       case 'co_delete_clone': return (c) => { if (c.inst.isClone) { this.engine.removeInstance(c.inst); throw STOP_THREAD; } };
 
+      // ----- Levels -----
+      case 'lv_goto_scene': {
+        const name = f.SCENE;
+        return (c) => {
+          const sc = c.engine.project.scenes.find((x) => x.name === name || x.id === name);
+          if (sc) { c.engine.gotoScene(sc.id); throw STOP_THREAD; }
+        };
+      }
+      case 'lv_next_scene': return (c) => {
+        const list = c.engine.project.scenes;
+        const i = list.findIndex((x) => x.id === c.engine.scene.id);
+        if (list[i + 1]) { c.engine.gotoScene(list[i + 1].id); throw STOP_THREAD; }
+      };
+      case 'lv_restart': return (c) => { c.engine.gotoScene(c.engine.scene.id); throw STOP_THREAD; };
+      case 'lv_set_tile': {
+        const tmName = f.TM, col = V('COL'), row = V('ROW'), tile = V('TILE', 1);
+        return (c) => {
+          const t = this.tilemap(tmName);
+          if (!t) return;
+          const k = cellKey(Math.floor(num(col(c))), Math.floor(num(row(c))));
+          const n = Math.floor(num(tile(c)));
+          if (n <= 0) delete t.tm.cells[k]; else t.tm.cells[k] = n - 1;
+        };
+      }
+      case 'lv_clear_row': { const tmName = f.TM, row = V('ROW'); return (c) => { const t = this.tilemap(tmName); if (t) clearRow(t.tm, Math.floor(num(row(c)))); }; }
+
+      // ----- Camera -----
+      case 'ca_follow': { const target = f.TARGET; return (c) => { const o = target === '_myself_' ? c.inst : this.instancesNamed(target)[0]; c.engine.camera.follow = o ? o.id : null; }; }
+      case 'ca_stop_follow': return (c) => { c.engine.camera.follow = null; };
+      case 'ca_shake': { const p = V('POWER', 8), s2 = V('SECS', 0.4); return (c) => c.engine.camera.startShake(num(p(c)), num(s2(c))); }
+      case 'ca_zoom': { const p = V('PCT', 100); return (c) => { c.engine.camera.zoom = Math.max(0.1, Math.min(10, num(p(c)) / 100)); }; }
+      case 'ca_goto': { const x = V('X'), y = V('Y'); return (c) => { const cam = c.engine.camera; cam.follow = null; cam.x = num(x(c)) - cam.viewW / 2; cam.y = num(y(c)) - cam.viewH / 2; cam.clamp(); }; }
+
+      // ----- Interface -----
+      case 'ui_set_text': {
+        const target = f.TARGET, txt = V('TEXT', '');
+        return (c) => { for (const o of this.targets(c.inst, target)) if (o.ui) o.ui.text = str(txt(c)); };
+      }
+      case 'ui_set_bar': {
+        const target = f.TARGET, v = V('VALUE'), m = V('MAX', 0);
+        return (c) => { for (const o of this.targets(c.inst, target)) if (o.ui) { o.ui.value = num(v(c)); const mx = num(m(c)); if (mx > 0) o.ui.max = mx; o.ui.bindVar = ''; } };
+      }
+      case 'ui_show': { const target = f.TARGET; return (c) => { for (const o of this.targets(c.inst, target, true)) o.hidden = false; }; }
+      case 'ui_hide': { const target = f.TARGET; return (c) => { for (const o of this.targets(c.inst, target, true)) o.hidden = true; }; }
+      case 'ui_dialog': {
+        const txt = V('TEXT', '');
+        return function* (c) {
+          let done = false;
+          c.engine.showDialog(str(txt(c))).then(() => { done = true; });
+          while (!done) yield;
+        };
+      }
+      case 'ui_ask': {
+        const txt = V('TEXT', '');
+        return function* (c) {
+          let done = false;
+          c.engine.ask(str(txt(c))).then((a) => { self.answer = a; done = true; });
+          while (!done) yield;
+        };
+      }
+      case 'ui_pause': return (c) => { c.engine.paused = true; };
+      case 'ui_resume': return (c) => { c.engine.paused = false; };
+
+      // ----- Sound -----
+      case 'so_play': { const name = f.SOUND; return (c) => { const id = this.soundId(c.inst, name); if (id) c.engine.audio.play(id); }; }
+      case 'so_play_wait': {
+        const name = f.SOUND;
+        return function* (c) {
+          const id = self.soundId(c.inst, name);
+          if (!id) return;
+          let done = false;
+          c.engine.audio.play(id).then((e) => (e ? e.done : null)).then(() => { done = true; });
+          while (!done) yield;
+        };
+      }
+      case 'so_stop_all': return (c) => c.engine.audio.stopAll();
+      case 'so_music': { const name = f.SOUND; return (c) => { const id = this.soundId(c.inst, name); if (id) c.engine.audio.playMusic(id); }; }
+      case 'so_music_stop': return (c) => c.engine.audio.stopMusic();
+      case 'so_volume': { const v = V('PCT', 100); return (c) => c.engine.audio.setVolume(num(v(c)) / 100); }
+
       // ----- Variables -----
       case 'va_set': { const name = f.VAR, v = V('VALUE'); return (c) => this.setVar(c.inst, name, v(c)); }
       case 'va_change': { const name = f.VAR, v = V('VALUE'); return (c) => this.setVar(c.inst, name, num(this.getVar(c.inst, name)) + num(v(c))); }
@@ -384,13 +482,36 @@ export class Interpreter {
 
   // ---------- Targets ----------
 
+  tilemap(name) {
+    return this.engine.tilemaps?.find((t) => t.tm.name === name || t.tm.id === name) || null;
+  }
+
+  tileSize(name) {
+    const t = this.tilemap(name);
+    return t?.ts?.tileSize || 32;
+  }
+
+  soundId(inst, name) {
+    const meta = this.engine.project.assets.sounds || [];
+    return (inst.sounds || []).find((id) => meta.find((m) => m.id === id)?.name === name)
+      || meta.find((m) => m.name === name)?.id || null;
+  }
+
+  // Objects targeted by a block: myself, or every object with that name (hidden ones too if asked).
+  targets(inst, target, includeHidden = false) {
+    if (target === '_myself_') return [inst];
+    return this.engine.instances.filter((i) => i.name === target && (includeHidden || !i.hidden));
+  }
+
   instancesNamed(name, except) {
-    return this.engine.instances.filter((i) => i.name === name && i !== except && !i.hidden);
+    const list = this.engine.instances.filter((i) => i.name === name && i !== except && !i.hidden);
+    for (const t of this.engine.tilemaps || []) if (t.tm.name === name) list.push(t.pseudo);
+    return list;
   }
 
   targetPoint(inst, target) {
     if (target === '_mouse_') return this.engine.mouseWorld();
-    const other = this.instancesNamed(target, inst)[0];
+    const other = this.instancesNamed(target, inst).find((o) => !o.isTilemap);
     return other ? [other.transform.x, other.transform.y] : null;
   }
 
@@ -429,15 +550,18 @@ export class Interpreter {
     return started;
   }
 
-  sceneStarted() {
+  sceneStarted(first = true) {
     for (const inst of this.engine.instances) {
       if (!inst.vars) inst.vars = new Map((inst.variables || []).map((v) => [v.name, v.value ?? 0]));
     }
-    this.startHats('ev_start');
+    if (first) this.startHats('ev_start');
+    this.startHats('lv_scene_start');
   }
 
-  keyPressed(k) {
-    this.startHats('ev_key', (f) => f.KEY === k || f.KEY === 'any');
+  keyPressed(k, paused = false) {
+    for (const t of this.startHats('ev_key', (f) => f.KEY === k || f.KEY === 'any')) {
+      if (paused && !t.inst.fixed) t.done = true; // while paused only the interface reacts
+    }
   }
 
   clicked(inst) {
@@ -468,7 +592,8 @@ export class Interpreter {
 
   stopAll() {
     for (const t of this.threads) t.done = true;
-    this.engine.paused = true;
+    this.engine.stopped = true;
+    this.engine.audio?.stopAll();
   }
 
   killThreadsOf(inst) {
@@ -490,12 +615,14 @@ export class Interpreter {
     }
   }
 
-  step() {
-    this.checkTouchHats();
+  step(dt, { onlyFixed = false, waitingOnly = false } = {}) {
+    if (!onlyFixed && !waitingOnly) this.checkTouchHats();
     const list = this.threads;
     for (let i = 0; i < list.length; i++) {
       const t = list[i];
       if (t.done) continue;
+      if (onlyFixed && !t.inst.fixed) continue;
+      if (waitingOnly) continue; // a dialog / question is open: everything waits
       try {
         if (t.gen.next().done) t.done = true;
       } catch (err) {
@@ -512,7 +639,7 @@ export class Interpreter {
   }
 }
 
-const HATS = new Set(['ev_start', 'ev_key', 'ev_click', 'ev_receive', 'ev_clone', 'cl_when_touch']);
+const HATS = new Set(['ev_start', 'ev_key', 'ev_click', 'ev_receive', 'ev_clone', 'cl_when_touch', 'lv_scene_start']);
 
 function wrapDeg(d) {
   let r = ((d + 180) % 360 + 360) % 360 - 180;

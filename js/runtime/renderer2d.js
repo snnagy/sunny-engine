@@ -2,6 +2,9 @@
 // Implements the Renderer interface (init, drawSprite, drawTilemap, drawUI, resize) so a
 // Three.js renderer3d.js can replace it later.
 
+import { drawTilemap } from './tilemap.js';
+import { drawUiObject } from './ui.js';
+
 const PLACEHOLDER = { w: 64, h: 64 };
 
 export function costumeOf(obj) {
@@ -13,8 +16,9 @@ export function assetSize(project, id) {
   return a ? { w: a.width, h: a.height } : PLACEHOLDER;
 }
 
-// Unscaled size of an object's current costume.
+// Unscaled size of an object: its current costume, or its box for interface elements.
 export function objectSize(project, obj) {
+  if (obj.ui && !obj.costumes.length) return { w: obj.ui.w, h: obj.ui.h };
   return assetSize(project, costumeOf(obj));
 }
 
@@ -44,8 +48,9 @@ function drawPlaceholder(ctx, w, h) {
   ctx.setLineDash([]);
 }
 
-// Draw one object in world coordinates (the caller has already set up the camera).
-export function drawSprite(ctx, project, obj, img) {
+// Draw one object (the caller has already set up the camera or the screen space).
+export function drawSprite(ctx, project, obj, img, getVar = null) {
+  if (obj.ui && !obj.costumes.length) { drawUiObject(ctx, obj, getVar); return; }
   const t = obj.transform;
   const { w, h } = objectSize(project, obj);
   ctx.save();
@@ -58,21 +63,38 @@ export function drawSprite(ctx, project, obj, img) {
   ctx.restore();
 }
 
-// Draw every visible object of a scene. camera = top-left of the view in world units;
+// Draw a scene in world coordinates: per layer, its tilemaps then its objects.
+// camera = top-left of the view in world units (+ size of the view, for tile culling);
 // each layer scrolls by camera × parallax (parallax 1 = moves with the world).
-export function drawSceneObjects(ctx, project, scene, getImage, camera = { x: 0, y: 0 }) {
-  let lastLayer = null;
+// Fixed (interface) objects are skipped unless `withFixed` (the editor shows them in place).
+export function drawSceneObjects(ctx, project, scene, getImage, camera = { x: 0, y: 0 }, { withFixed = false, getVar = null, view = null } = {}) {
+  const tilemaps = scene.tilemaps || [];
+  const byLayer = new Map();
   for (const { obj, layer } of orderedObjects(scene)) {
-    if (obj.hidden) continue;
-    if (layer !== lastLayer) {
-      if (lastLayer) ctx.restore();
-      ctx.save();
-      ctx.translate(-camera.x * (layer.parallax.x - 1), -camera.y * (layer.parallax.y - 1));
-      lastLayer = layer;
-    }
-    drawSprite(ctx, project, obj, getImage(costumeOf(obj)));
+    if (!byLayer.has(layer)) byLayer.set(layer, []);
+    byLayer.get(layer).push(obj);
   }
-  if (lastLayer) ctx.restore();
+  for (const layer of scene.layers) {
+    if (!layer.visible) continue;
+    const dx = -camera.x * (layer.parallax.x - 1), dy = -camera.y * (layer.parallax.y - 1);
+    ctx.save();
+    ctx.translate(dx, dy);
+    const vr = view ? { x0: view.x0 - dx, y0: view.y0 - dy, x1: view.x1 - dx, y1: view.y1 - dy } : { x0: -1e5, y0: -1e5, x1: 1e5, y1: 1e5 };
+    for (const tm of tilemaps) if (tm.layer === layer.id) drawTilemap(ctx, project, tm, getImage, vr);
+    for (const obj of byLayer.get(layer) || []) {
+      if (obj.hidden || (obj.fixed && !withFixed)) continue;
+      drawSprite(ctx, project, obj, getImage(costumeOf(obj)), getVar);
+    }
+    ctx.restore();
+  }
+}
+
+// Interface objects, drawn on top in screen space.
+export function drawFixedObjects(ctx, project, scene, getImage, getVar) {
+  for (const { obj } of orderedObjects(scene)) {
+    if (!obj.fixed || obj.hidden) continue;
+    drawSprite(ctx, project, obj, getImage(costumeOf(obj)), getVar);
+  }
 }
 
 export class Renderer2D {
@@ -93,19 +115,24 @@ export class Renderer2D {
     this.ctx.imageSmoothingEnabled = !this.pixelArt;
   }
 
-  // Draws a whole frame: background, then objects seen through the camera.
-  drawScene(project, scene, getImage, camera = { x: 0, y: 0, zoom: 1 }) {
+  // A whole frame: background, world through the camera, then the interface.
+  drawScene(project, scene, getImage, camera = { x: 0, y: 0, zoom: 1 }, getVar = null) {
     const { ctx } = this;
     const { width, height, backgroundColor } = project.settings;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = backgroundColor;
+    ctx.imageSmoothingEnabled = !this.pixelArt;
+    ctx.fillStyle = scene.backgroundColor || backgroundColor;
     ctx.fillRect(0, 0, width, height);
     const z = camera.zoom || 1;
     ctx.setTransform(z, 0, 0, z, -camera.x * z, -camera.y * z);
-    drawSceneObjects(ctx, project, scene, getImage, camera);
+    const view = { x0: camera.x, y0: camera.y, x1: camera.x + width / z, y1: camera.y + height / z };
+    drawSceneObjects(ctx, project, scene, getImage, camera, { getVar, view });
+    this.worldTransform = ctx.getTransform();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    drawFixedObjects(ctx, project, scene, getImage, getVar);
   }
 
   drawSprite(project, obj, img) { drawSprite(this.ctx, project, obj, img); }
-  drawTilemap() { /* phase 7 */ }
-  drawUI() { /* phase 7 */ }
+  drawTilemap(project, tm, getImage, view) { drawTilemap(this.ctx, project, tm, getImage, view); }
+  drawUI(project, scene, getImage, getVar) { drawFixedObjects(this.ctx, project, scene, getImage, getVar); }
 }

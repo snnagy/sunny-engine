@@ -227,6 +227,9 @@ export function createBlocksView(ed, wrap) {
     blockCtx.knownTargets.clear();
     blockCtx.knownHitboxes.clear();
     blockCtx.knownAnims.clear();
+    blockCtx.knownScenes.clear();
+    blockCtx.knownTilemaps.clear();
+    blockCtx.knownSounds.clear();
     rememberValues(json);
     quiet = true;
     Blockly.Events.disable();

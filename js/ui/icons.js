@@ -55,6 +55,7 @@ const PATHS = {
   flipV: '<path d="M3 12h18" stroke-dasharray="2 3"/><path d="M7 9 17 3.5V9zM7 15l10 5.5V15z"/>',
   toFront: '<rect x="9" y="9" width="11" height="11" rx="2.5" fill="currentColor"/><path d="M15 6V5a1.5 1.5 0 0 0-1.5-1.5h-8A1.5 1.5 0 0 0 4 5v8.5A1.5 1.5 0 0 0 5.5 15H6"/>',
   toBack: '<rect x="4" y="4" width="11" height="11" rx="2.5" fill="currentColor"/><path d="M18 9h.5A1.5 1.5 0 0 1 20 10.5v8a1.5 1.5 0 0 1-1.5 1.5h-8A1.5 1.5 0 0 1 9 18.5V18"/>',
+  sound: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',
   bolt: '<path d="M13.5 2.5 5 13.5h6l-1 8 8.5-11h-6z"/>',
   move: '<path d="M12 3v18M3 12h18M12 3 9.5 5.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/>',
   loop: '<path d="M17 4.5 20 7.5l-3 3"/><path d="M4 12V11a3.5 3.5 0 0 1 3.5-3.5H20"/><path d="M7 19.5 4 16.5l3-3"/><path d="M20 12v1a3.5 3.5 0 0 1-3.5 3.5H4"/>',

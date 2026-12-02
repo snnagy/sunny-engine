@@ -38,7 +38,7 @@ export function createSceneView(ed, wrap) {
 
   const toScreen = (x, y) => [(x - view.cx) * view.zoom + cssW / 2, (y - view.cy) * view.zoom + cssH / 2];
   const toWorld = (x, y) => [(x - cssW / 2) / view.zoom + view.cx, (y - cssH / 2) / view.zoom + view.cy];
-  const viewApi = { toScreen: (x, y) => toScreen(x, y), toWorld: (x, y) => toWorld(x, y) };
+  const viewApi = { toScreen: (x, y) => toScreen(x, y), toWorld: (x, y) => toWorld(x, y), width: () => cssW, height: () => cssH };
   const eventPos = (e) => {
     const r = canvas.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top];
@@ -162,7 +162,9 @@ export function createSceneView(ed, wrap) {
     ctx.imageSmoothingEnabled = !s.pixelArt;
     ctx.fillStyle = s.backgroundColor;
     ctx.fillRect(0, 0, s.width, s.height);
-    if (scene) drawSceneObjects(ctx, ed.project, scene, getImage);
+    const [vx0, vy0] = toWorld(0, 0), [vx1, vy1] = toWorld(cssW, cssH);
+    if (scene) drawSceneObjects(ctx, ed.project, scene, getImage, { x: 0, y: 0 }, { withFixed: true, view: { x0: vx0, y0: vy0, x1: vx1, y1: vy1 } });
+    ed.levelEditor?.draw(ctx, viewApi, z);
     const selected = ed.selected();
     if (selected && ed.showHitboxes) drawHitboxes(ctx, selected, objectSize(ed.project, selected), 1 / z);
 
@@ -256,7 +258,7 @@ export function createSceneView(ed, wrap) {
   }
 
   canvas.addEventListener('pointerdown', (e) => {
-    if (ed.playing || (e.button !== 0 && e.button !== 1)) return;
+    if (ed.playing || (e.button !== 0 && e.button !== 1 && !(e.button === 2 && ed.tileMode))) return;
     try { canvas.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
     const [sx, sy] = eventPos(e);
     const [wx, wy] = toWorld(sx, sy);
@@ -264,6 +266,7 @@ export function createSceneView(ed, wrap) {
 
     if (e.button === 1) { drag = { ...base, type: 'pan', cx: view.cx, cy: view.cy }; return; }
 
+    if (e.button !== 1 && ed.levelEditor?.pointerDown(sx, sy, e, viewApi)) { drag = { ...base, type: 'tiles' }; request(); return; }
     if (hbEditor.pointerDown(sx, sy, e, viewApi)) { drag = { ...base, type: 'hitbox' }; request(); return; }
     const sel = ed.showHitboxes ? null : ed.selected(); // hitbox mode: no resize handles
     const hd = sel && hitHandle(sel, sx, sy);
@@ -285,6 +288,7 @@ export function createSceneView(ed, wrap) {
     const [sx, sy] = eventPos(e);
     if (!drag) {
       if (ed.playing) return;
+      if (ed.levelEditor?.active()) { ed.levelEditor.pointerMove(sx, sy, e, viewApi); canvas.style.cursor = ed.levelEditor.cursor(); request(); return; }
       const hbCursor = hbEditor.cursor(sx, sy, viewApi);
       if (hbCursor) { canvas.style.cursor = hbCursor; return; }
       const sel = ed.showHitboxes ? null : ed.selected();
@@ -296,6 +300,7 @@ export function createSceneView(ed, wrap) {
       return;
     }
     if (drag.type === 'hitbox') { hbEditor.pointerMove(sx, sy, e, viewApi); request(); return; }
+    if (drag.type === 'tiles') { ed.levelEditor.pointerMove(sx, sy, e, viewApi); request(); return; }
     if (!drag.moved && Math.hypot(sx - drag.sx, sy - drag.sy) < DRAG_THRESHOLD) return;
     drag.moved = true;
     const [wx, wy] = toWorld(sx, sy);
@@ -366,6 +371,7 @@ export function createSceneView(ed, wrap) {
     drag = null;
     canvas.style.cursor = '';
     if (d.type === 'hitbox') { hbEditor.pointerUp(); request(); return; }
+    if (d.type === 'tiles') { ed.levelEditor.pointerUp(); request(); return; }
     if (d.type === 'pan') {
       if (!d.moved && d.deselect && ed.selectedId) ed.select(null);
       return;
@@ -379,11 +385,13 @@ export function createSceneView(ed, wrap) {
   canvas.addEventListener('pointerup', endDrag);
   canvas.addEventListener('pointercancel', (e) => {
     if (drag?.type === 'hitbox') hbEditor.cancel();
+    else if (drag?.type === 'tiles') ed.levelEditor.cancel();
     else if (drag && drag.type !== 'pan') Object.assign(drag.obj.transform, drag.start);
     drag = null;
     request();
   });
-  canvas.addEventListener('pointerleave', () => { if (hoverId && !drag) { hoverId = null; request(); } });
+  canvas.addEventListener('pointerleave', () => { ed.levelEditor?.leave(); if (hoverId && !drag) hoverId = null; request(); });
+  canvas.addEventListener('contextmenu', (e) => { if (ed.tileMode) e.preventDefault(); });
 
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();

@@ -3,7 +3,7 @@
 import { startPage } from './ui/page.js';
 import { t } from './core/i18n.js';
 import { getProject } from './core/storage.js';
-import { preloadImages, getImage } from './core/assets.js';
+import { preloadImages, getImage, loadSoundData } from './core/assets.js';
 import { Engine } from './runtime/engine.js';
 import { h } from './ui/dom.js';
 import { icon } from './ui/icons.js';
@@ -33,7 +33,7 @@ if (!project) {
   fit();
 
   await preloadImages(project.assets.images.map((a) => a.id));
-  const engine = new Engine({ project, canvas, getImage });
+  const engine = new Engine({ project, canvas, getImage, loadSound: loadSoundData, texts: (k) => t(`game.${k}`) });
   engine.start();
   canvas.focus({ preventScroll: true });
 }

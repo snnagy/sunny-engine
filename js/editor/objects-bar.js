@@ -5,9 +5,12 @@ import { icon } from '../ui/icons.js';
 import { t } from '../core/i18n.js';
 import { getImageUrl } from '../core/assets.js';
 import { costumeOf } from '../runtime/renderer2d.js';
-import { showMenu } from '../ui/menu.js';
+import { showMenu, showMenuAt } from '../ui/menu.js';
+
+const UI_ICONS = { text: 'tText', bar: 'sliders', button: 'square', panel: 'film' };
 
 export function thumbImg(obj, cls = 'obj-img') {
+  if (obj.ui && !obj.costumes.length) return h('span', { class: cls + ' placeholder ui-thumb', html: icon(UI_ICONS[obj.ui.kind] || 'tText') });
   const url = getImageUrl(costumeOf(obj));
   if (!url) return h('span', { class: cls + ' placeholder', html: icon('image') });
   const flip = `scale(${Math.sign(obj.transform.scaleX) || 1}, ${Math.sign(obj.transform.scaleY) || 1})`;
@@ -48,7 +51,14 @@ export function createObjectsBar(ed, el) {
       class: 'add-tile obj-add', html: icon('tBrush'), onclick: () => ed.openPaint({ newObject: true }),
       'aria-label': t('paint.drawObject'), dataset: { tip: t('paint.drawObject') },
     });
-    el.replaceChildren(...tiles, add, draw);
+    const uiBtn = h('button', {
+      class: 'add-tile obj-add', html: icon('tText'),
+      'aria-label': t('ui.add'), dataset: { tip: t('ui.add') },
+      onclick: () => showMenuAt(uiBtn, ['text', 'bar', 'button', 'panel'].map((kind) => ({
+        label: t(`ui.kind.${kind}`), icon: { text: 'tText', bar: 'sliders', button: 'square', panel: 'film' }[kind], action: () => ed.addUi(kind),
+      }))),
+    });
+    el.replaceChildren(...tiles, add, draw, uiBtn);
     el.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 

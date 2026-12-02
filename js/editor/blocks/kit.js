@@ -15,6 +15,9 @@ export const blockCtx = {
   knownTargets: new Set(),
   knownHitboxes: new Set(),
   knownAnims: new Set(),
+  knownScenes: new Set(),
+  knownTilemaps: new Set(),
+  knownSounds: new Set(),
 };
 
 // Collect dropdown values used in saved scripts (called before loading them).
@@ -25,6 +28,9 @@ export function rememberValues(json) {
     if (b.fields?.TARGET) blockCtx.knownTargets.add(b.fields.TARGET);
     if (b.fields?.HB) blockCtx.knownHitboxes.add(b.fields.HB);
     if (b.fields?.ANIM) blockCtx.knownAnims.add(b.fields.ANIM);
+    if (b.fields?.SCENE) blockCtx.knownScenes.add(b.fields.SCENE);
+    if (b.fields?.TM) blockCtx.knownTilemaps.add(b.fields.TM);
+    if (b.fields?.SOUND) blockCtx.knownSounds.add(b.fields.SOUND);
     for (const v of Object.values(b)) if (v && typeof v === 'object') walk(v);
   };
   walk(json);
@@ -62,6 +68,7 @@ export function objectOptions({ mouse = false, myself = false } = {}) {
       if (o.id === self?.id && !myself) continue;
       if (!names.has(o.name)) { names.add(o.name); list.push([o.name, o.name]); }
     }
+    for (const m of blockCtx.scene()?.tilemaps ?? []) if (!names.has(m.name)) { names.add(m.name); list.push([m.name, m.name]); }
     return withCurrent(this, list, [...blockCtx.knownTargets].filter((v) => !v.startsWith('_')));
   };
 }
@@ -92,6 +99,28 @@ export function animOptions() {
   return function () {
     const list = (blockCtx.object()?.animations ?? []).map((a) => [a.name, a.name]);
     return withCurrent(this, list, blockCtx.knownAnims);
+  };
+}
+
+export function sceneOptions() {
+  return function () {
+    const list = (blockCtx.project?.scenes ?? []).map((sc) => [sc.name, sc.name]);
+    return withCurrent(this, list, blockCtx.knownScenes);
+  };
+}
+
+export function tilemapOptions() {
+  return function () {
+    const list = (blockCtx.scene()?.tilemaps ?? []).map((m) => [m.name, m.name]);
+    return withCurrent(this, list, blockCtx.knownTilemaps);
+  };
+}
+
+export function soundOptions() {
+  return function () {
+    const meta = blockCtx.project?.assets.sounds ?? [];
+    const list = (blockCtx.object()?.sounds ?? []).map((id) => meta.find((m) => m.id === id)).filter(Boolean).map((m) => [m.name, m.name]);
+    return withCurrent(this, list, blockCtx.knownSounds);
   };
 }
 
