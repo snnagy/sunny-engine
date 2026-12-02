@@ -16,7 +16,7 @@
   <header class="topbar">
     <div class="group">
       <a class="home-link" href="index.html" data-i18n-tip="action.home"><span data-logo="36"></span></a>
-      <button class="btn btn-icon btn-play" id="play-btn" data-i18n-tip="action.play"><span data-icon="play"></span></button>
+      <button class="btn-icon btn-play" id="play-btn" data-i18n-tip="action.play"><span data-icon="play"></span></button>
       <button class="btn-icon btn-stop" id="stop-btn" data-i18n-tip="action.stop" disabled><span data-icon="stop"></span></button>
       <button class="btn-icon" id="undo-btn" data-i18n-tip="action.undo" disabled><span data-icon="undo"></span></button>
       <button class="btn-icon" id="redo-btn" data-i18n-tip="action.redo" hidden><span data-icon="redo"></span></button>
@@ -32,15 +32,12 @@
 
   <nav class="scenes" id="scenes" data-i18n-aria="editor.scenes"></nav>
 
-  <main class="stage-wrap" id="stage-wrap">
-    <div class="stage" id="stage">
-      <canvas id="stage-canvas"></canvas>
-      <div class="empty-stage" id="empty-stage" data-i18n-aria="editor.emptyScene">
-        <div class="empty-plus"><span data-icon="image"></span><span class="badge" data-icon="plus"></span></div>
-      </div>
-    </div>
-  </main>
+  <main class="stage-wrap" id="stage-wrap"></main>
+
+  <aside class="inspector" id="inspector" hidden></aside>
 
   <footer class="objects" id="objects" data-i18n-aria="editor.objects"></footer>
+
+  <input type="file" id="file-input" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" multiple hidden>
 </body>
 </html>

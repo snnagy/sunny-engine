@@ -1,6 +1,5 @@
 {
   "app.name": "Sunny Engine",
-
   "action.open": "Open",
   "action.play": "Play",
   "action.stop": "Stop",
@@ -19,11 +18,9 @@
   "action.home": "My games",
   "action.more": "More actions",
   "action.playFullscreen": "Play full screen",
-
   "default.gameName": "My game",
   "default.sceneName": "Level",
   "default.copyOf": "{name} (copy)",
-
   "home.new": "New game",
   "home.myGames": "My games",
   "home.edited": "Edited {time}",
@@ -33,7 +30,6 @@
   "home.restored": "“{name}” is back",
   "home.confirmForeverTitle": "Delete “{name}” forever?",
   "home.confirmForeverText": "This game can never be brought back.",
-
   "editor.scenes": "Scenes",
   "editor.objects": "Objects",
   "editor.addScene": "Add a scene",
@@ -43,11 +39,9 @@
   "editor.emptyScene": "Empty scene",
   "editor.sceneDeleted": "Scene “{name}” deleted",
   "editor.notFound": "This game can't be found",
-
   "save.saved": "Everything is saved",
   "save.saving": "Saving…",
   "save.error": "Couldn't save",
-
   "settings.title": "Settings",
   "settings.game": "The game",
   "settings.name": "Name",
@@ -59,11 +53,39 @@
   "settings.appearance": "Look",
   "settings.language": "Language",
   "settings.more": "More…",
-
   "theme.light": "Light",
   "theme.dark": "Dark",
   "theme.auto": "Like my computer",
-
   "play.back": "Back",
-  "play.notFound": "This game can't be found"
+  "play.notFound": "This game can't be found",
+  "editor.addObject": "Add a picture",
+  "editor.recenter": "Recenter",
+  "editor.layers": "Layers",
+  "editor.addLayer": "New layer",
+  "editor.layerSettings": "Layer settings",
+  "editor.showLayer": "Show / hide",
+  "editor.moveUp": "Move up",
+  "editor.moveDown": "Move down",
+  "editor.layerDeleted": "Layer “{name}” deleted",
+  "editor.objectDeleted": "“{name}” deleted",
+  "editor.bringFront": "Bring to front",
+  "editor.sendBack": "Send to back",
+  "editor.importError": "This picture couldn't be opened",
+  "default.layerName": "Layer",
+  "default.objectName": "Object",
+  "layer.parallax": "Depth effect",
+  "layer.parallaxX": "Sideways",
+  "layer.parallaxY": "Up and down",
+  "layer.parallaxHint": "Below 100%: the layer scrolls more slowly, like faraway scenery.",
+  "inspector.costumes": "Costumes",
+  "inspector.settings": "Settings",
+  "inspector.addCostume": "Add a costume",
+  "inspector.useCostume": "Wear this costume",
+  "inspector.size": "Size",
+  "inspector.rotation": "Turn",
+  "inspector.flipH": "Mirror",
+  "inspector.flipV": "Upside down",
+  "inspector.layer": "Layer",
+  "inspector.width": "Width",
+  "inspector.height": "Height"
 }

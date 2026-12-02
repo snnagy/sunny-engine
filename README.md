@@ -16,5 +16,5 @@ Then open http://localhost:8173.
 
 ## Status
 
-Phase 1 (skeleton) done: home page, editor shell, player page, French + English, light/dark themes,
-IndexedDB storage, autosave, unlimited undo/redo, project trash. See [PLAN.md](PLAN.md) for the roadmap.
+Phases 1–2 done: home page, editor with scenes, layers and a scene view (move, resize, rotate, pan, zoom),
+image import (file, drag & drop, paste), object panel with costumes, autosave, unlimited undo/redo, trash. See [PLAN.md](PLAN.md).

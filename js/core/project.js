@@ -12,8 +12,8 @@ export function createLayer(name = 'Layer') {
   return { id: uid('layer'), name, parallax: { x: 1, y: 1 }, visible: true };
 }
 
-export function createScene(name, type = 'level') {
-  const layer = createLayer('Main');
+export function createScene(name, layerName = 'Layer 1', type = 'level') {
+  const layer = createLayer(layerName);
   return {
     id: uid('scene'),
     name,
@@ -53,9 +53,9 @@ export function createGameObject(name, layerId) {
   };
 }
 
-export function createProject(name, firstSceneName) {
+export function createProject(name, firstSceneName, layerName) {
   const now = Date.now();
-  const scene = createScene(firstSceneName);
+  const scene = createScene(firstSceneName, layerName);
   return {
     id: uid('proj'),
     name,

@@ -1,6 +1,5 @@
 {
   "app.name": "Sunny Engine",
-
   "action.open": "Ouvrir",
   "action.play": "Jouer",
   "action.stop": "Arrêter",
@@ -19,11 +18,9 @@
   "action.home": "Mes jeux",
   "action.more": "Plus d'actions",
   "action.playFullscreen": "Jouer en plein écran",
-
   "default.gameName": "Mon jeu",
   "default.sceneName": "Niveau",
   "default.copyOf": "{name} (copie)",
-
   "home.new": "Nouveau jeu",
   "home.myGames": "Mes jeux",
   "home.edited": "Modifié {time}",
@@ -33,7 +30,6 @@
   "home.restored": "« {name} » est revenu",
   "home.confirmForeverTitle": "Supprimer « {name} » pour toujours ?",
   "home.confirmForeverText": "Ce jeu ne pourra plus jamais être récupéré.",
-
   "editor.scenes": "Scènes",
   "editor.objects": "Objets",
   "editor.addScene": "Ajouter une scène",
@@ -43,11 +39,9 @@
   "editor.emptyScene": "Scène vide",
   "editor.sceneDeleted": "Scène « {name} » supprimée",
   "editor.notFound": "Ce jeu est introuvable",
-
   "save.saved": "Tout est sauvegardé",
   "save.saving": "Sauvegarde en cours…",
   "save.error": "Impossible de sauvegarder",
-
   "settings.title": "Réglages",
   "settings.game": "Le jeu",
   "settings.name": "Nom",
@@ -59,11 +53,39 @@
   "settings.appearance": "Apparence",
   "settings.language": "Langue",
   "settings.more": "Plus…",
-
   "theme.light": "Clair",
   "theme.dark": "Sombre",
   "theme.auto": "Comme l'ordinateur",
-
   "play.back": "Retour",
-  "play.notFound": "Ce jeu est introuvable"
+  "play.notFound": "Ce jeu est introuvable",
+  "editor.addObject": "Ajouter une image",
+  "editor.recenter": "Recentrer",
+  "editor.layers": "Calques",
+  "editor.addLayer": "Nouveau calque",
+  "editor.layerSettings": "Réglages du calque",
+  "editor.showLayer": "Montrer / cacher",
+  "editor.moveUp": "Monter",
+  "editor.moveDown": "Descendre",
+  "editor.layerDeleted": "Calque « {name} » supprimé",
+  "editor.objectDeleted": "« {name} » supprimé",
+  "editor.bringFront": "Mettre devant",
+  "editor.sendBack": "Mettre derrière",
+  "editor.importError": "Cette image n'a pas pu être ouverte",
+  "default.layerName": "Calque",
+  "default.objectName": "Objet",
+  "layer.parallax": "Effet de profondeur",
+  "layer.parallaxX": "Horizontal",
+  "layer.parallaxY": "Vertical",
+  "layer.parallaxHint": "Moins de 100 % : le calque défile plus lentement, comme un décor lointain.",
+  "inspector.costumes": "Costumes",
+  "inspector.settings": "Réglages",
+  "inspector.addCostume": "Ajouter un costume",
+  "inspector.useCostume": "Mettre ce costume",
+  "inspector.size": "Taille",
+  "inspector.rotation": "Rotation",
+  "inspector.flipH": "Miroir",
+  "inspector.flipV": "À l'envers",
+  "inspector.layer": "Calque",
+  "inspector.width": "Largeur",
+  "inspector.height": "Hauteur"
 }

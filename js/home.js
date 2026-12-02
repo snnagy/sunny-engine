@@ -2,7 +2,7 @@
 
 import { startPage } from './ui/page.js';
 import { t, timeAgo } from './core/i18n.js';
-import { listProjects, getProject, saveProject, trashProject, restoreProject, deleteProjectForever } from './core/storage.js';
+import { listProjects, getProject, saveProject, trashProject, restoreProject, deleteProjectForever, cloneAssetsFor } from './core/storage.js';
 import { createProject, duplicateProject, uniqueName } from './core/project.js';
 import { h, onContext, editInPlace } from './ui/dom.js';
 import { icon } from './ui/icons.js';
@@ -68,7 +68,7 @@ function menuItems(p, nameEl) {
 
 async function newGame() {
   const name = uniqueName(t('default.gameName'), projects.filter((p) => !p.trashedAt).map((p) => p.name));
-  const p = createProject(name, `${t('default.sceneName')} 1`);
+  const p = createProject(name, `${t('default.sceneName')} 1`, `${t('default.layerName')} 1`);
   await saveProject(p);
   location.href = editorUrl(p.id);
 }
@@ -86,7 +86,7 @@ function rename(p, nameEl) {
 
 async function duplicate(p) {
   const full = await getProject(p.id);
-  const copy = duplicateProject(full, uniqueName(t('default.copyOf', { name: p.name }), projects.map((x) => x.name)));
+  const copy = await cloneAssetsFor(duplicateProject(full, uniqueName(t('default.copyOf', { name: p.name }), projects.map((x) => x.name))));
   await saveProject(copy);
   refresh();
 }

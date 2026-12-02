@@ -1,0 +1,188 @@
+// The selected object's panel, docked on the inline-end side.
+// Tabs: Costumes and Settings for now (Blocks, Hitbox and Sounds come in later phases).
+
+import { h, onContext, editInPlace } from '../ui/dom.js';
+import { icon } from '../ui/icons.js';
+import { t } from '../core/i18n.js';
+import { getImageUrl } from '../core/assets.js';
+import { showMenu } from '../ui/menu.js';
+import { thumbImg } from './objects-bar.js';
+
+const TABS = [
+  { id: 'costumes', icon: 'costume', label: 'inspector.costumes' },
+  { id: 'settings', icon: 'sliders', label: 'inspector.settings' },
+];
+
+export function createInspector(ed, el) {
+  let tab = 'settings';
+  let builtFor = null;   // `${objId}:${tab}` the body was built for
+  let refreshers = [];   // functions that copy model values into inputs
+
+  const headThumb = h('span', { class: 'insp-thumb' });
+  const headName = h('button', { class: 'insp-name', dataset: { tip: t('action.rename') } });
+  const closeBtn = h('button', { class: 'btn-icon', html: icon('close'), 'aria-label': t('action.close'), dataset: { tip: t('action.close') }, onclick: () => ed.select(null) });
+  const tabBar = h('div', { class: 'insp-tabs', role: 'tablist' });
+  const body = h('div', { class: 'insp-body', role: 'tabpanel' });
+  el.append(h('header', { class: 'insp-head' }, headThumb, headName, closeBtn), tabBar, body);
+
+  headName.addEventListener('click', () => { const o = ed.selected(); if (o) ed.renameObject(o, headName); });
+
+  // ---------- Small field builders ----------
+
+  // A number box that commits on Enter / leaving the field.
+  function numberField(label, get, set, { step = 1, min = -1e6, max = 1e6, suffix = '' } = {}) {
+    const input = h('input', { class: 'input', type: 'number', step, min, max });
+    input.addEventListener('change', () => {
+      const v = Number(input.value);
+      if (Number.isFinite(v)) set(Math.min(max, Math.max(min, v)));
+      else input.value = get();
+    });
+    refreshers.push(() => { if (document.activeElement !== input) input.value = get(); });
+    return h('label', { class: 'field' }, h('span', {}, label, suffix ? ` (${suffix})` : ''), input);
+  }
+
+  // A slider with a value bubble; changes live while dragging (one undo step).
+  function sliderField(label, iconName, get, set, { min, max, step = 1, unit = '' , merge }) {
+    const input = h('input', { type: 'range', class: 'slider', min, max, step });
+    const out = h('output', { class: 'slider-value' });
+    const show = () => { out.textContent = `${Math.round(Number(input.value))}${unit}`; };
+    input.addEventListener('input', () => { show(); set(Number(input.value), merge); });
+    refreshers.push(() => {
+      if (document.activeElement !== input) input.value = get();
+      show();
+    });
+    return h('label', { class: 'field' }, h('span', { class: 'field-icon-label' }, h('span', { html: icon(iconName) }), label), h('div', { class: 'slider-row' }, input, out));
+  }
+
+  // ---------- Settings tab ----------
+
+  function buildSettings(obj) {
+    const tr = () => ed.selected()?.transform ?? obj.transform;
+    const edit = (label, fn, opts) => ed.change(label, () => fn(ed.selected()), opts);
+
+    const name = h('input', { class: 'input', maxLength: 40 });
+    name.addEventListener('input', () => {
+      const v = name.value.trim();
+      if (v) edit('rename object', (o) => { o.name = v; }, { merge: `obj-name-${obj.id}` });
+    });
+    refreshers.push(() => { if (document.activeElement !== name) name.value = ed.selected()?.name ?? ''; });
+
+    const layerSel = h('select', { class: 'input' });
+    layerSel.addEventListener('change', () => edit('object layer', (o) => { o.layer = layerSel.value; }));
+    refreshers.push(() => {
+      const scene = ed.scene();
+      layerSel.replaceChildren(...[...scene.layers].reverse().map((l) => h('option', { value: l.id }, l.name)));
+      layerSel.value = ed.selected()?.layer ?? '';
+    });
+
+    const flip = (axis) => edit('flip', (o) => { o.transform[axis] = -o.transform[axis]; });
+
+    const size = sliderField(t('inspector.size'), 'resize',
+      () => Math.round(Math.abs(tr().scaleX) * 100),
+      (v, merge) => edit('size', (o) => {
+        const k = v / 100;
+        const ratio = Math.abs(o.transform.scaleY / (o.transform.scaleX || 1)) || 1;
+        o.transform.scaleX = Math.sign(o.transform.scaleX || 1) * k;
+        o.transform.scaleY = Math.sign(o.transform.scaleY || 1) * k * ratio;
+      }, { merge }),
+      { min: 5, max: 400, unit: ' %', merge: `size-${obj.id}` });
+
+    const rotation = sliderField(t('inspector.rotation'), 'rotate',
+      () => tr().rotation,
+      (v, merge) => edit('rotation', (o) => { o.transform.rotation = v; }, { merge }),
+      { min: -180, max: 180, unit: '°', merge: `rot-${obj.id}` });
+
+    const pct = (axis) => numberField(t(axis === 'scaleX' ? 'inspector.width' : 'inspector.height'),
+      () => Math.round(Math.abs(tr()[axis]) * 100),
+      (v) => edit('stretch', (o) => { o.transform[axis] = Math.sign(o.transform[axis] || 1) * Math.max(1, v) / 100; }),
+      { min: 1, max: 2000, suffix: '%' });
+
+    return [
+      h('label', { class: 'field' }, h('span', {}, t('settings.name')), name),
+      h('div', { class: 'field-row' },
+        numberField('X', () => Math.round(tr().x), (v) => edit('move', (o) => { o.transform.x = Math.round(v); })),
+        numberField('Y', () => Math.round(tr().y), (v) => edit('move', (o) => { o.transform.y = Math.round(v); }))),
+      size,
+      rotation,
+      h('div', { class: 'btn-row' },
+        h('button', { class: 'btn', html: icon('flipH'), onclick: () => flip('scaleX') }, t('inspector.flipH')),
+        h('button', { class: 'btn', html: icon('flipV'), onclick: () => flip('scaleY') }, t('inspector.flipV'))),
+      h('label', { class: 'field' }, h('span', {}, t('inspector.layer')), layerSel),
+      h('details', { class: 'more' },
+        h('summary', {}, h('span', { html: icon('chevronDown') }), t('settings.more')),
+        h('div', { class: 'field-row' }, pct('scaleX'), pct('scaleY'))),
+    ];
+  }
+
+  // ---------- Costumes tab ----------
+
+  function buildCostumes() {
+    const grid = h('div', { class: 'costume-grid' });
+    refreshers.push(() => {
+      const o = ed.selected();
+      if (!o) return;
+      const tiles = o.costumes.map((assetId, i) => {
+        const meta = ed.project.assets.images.find((a) => a.id === assetId);
+        const url = getImageUrl(assetId);
+        const tile = h('button', {
+          class: 'costume-tile', 'aria-current': String(i === o.currentCostume),
+          'aria-label': meta?.name || String(i + 1),
+          onclick: () => ed.change('costume', () => { ed.selected().currentCostume = i; }),
+        },
+        h('span', { class: 'costume-num' }, String(i + 1)),
+        url ? h('img', { src: url, alt: '', draggable: false }) : h('span', { class: 'placeholder', html: icon('image') }),
+        h('span', { class: 'costume-name' }, meta?.name || ''));
+        onContext(tile, (e) => showMenu(e.clientX, e.clientY, [
+          { label: t('inspector.useCostume'), icon: 'check', disabled: i === o.currentCostume, action: () => ed.change('costume', () => { ed.selected().currentCostume = i; }) },
+          { label: t('action.duplicate'), icon: 'copy', action: () => ed.change('duplicate costume', () => { ed.selected().costumes.splice(i + 1, 0, assetId); }) },
+          'sep',
+          { label: t('action.delete'), icon: 'trash', danger: true, disabled: o.costumes.length < 2, action: () => ed.change('delete costume', () => {
+            const ob = ed.selected();
+            ob.costumes.splice(i, 1);
+            if (ob.currentCostume >= i && ob.currentCostume > 0) ob.currentCostume--;
+          }) },
+        ]));
+        return tile;
+      });
+      const add = h('button', { class: 'add-tile costume-add', html: icon('plus'), 'aria-label': t('inspector.addCostume'), dataset: { tip: t('inspector.addCostume') }, onclick: () => ed.pickImages({ asCostumes: true }) });
+      grid.replaceChildren(...tiles, add);
+    });
+    return [grid];
+  }
+
+  // ---------- Render ----------
+
+  function render() {
+    const obj = ed.selected();
+    el.hidden = !obj || ed.playing;
+    document.body.classList.toggle('has-inspector', !el.hidden);
+    if (el.hidden) { builtFor = null; return; }
+
+    headThumb.replaceChildren(thumbImg(obj, 'insp-img'));
+    if (headName.isConnected) headName.textContent = obj.name;
+
+    tabBar.replaceChildren(...TABS.map((tb) => {
+      const b = h('button', {
+        class: 'insp-tab', role: 'tab', 'aria-selected': String(tb.id === tab),
+        html: icon(tb.icon), 'aria-label': t(tb.label), dataset: { tip: t(tb.label) },
+        onclick: () => { tab = tb.id; render(); },
+      });
+      return b;
+    }));
+
+    const key = `${obj.id}:${tab}`;
+    if (key !== builtFor) {
+      builtFor = key;
+      refreshers = [];
+      body.replaceChildren(...(tab === 'costumes' ? buildCostumes() : buildSettings(obj)));
+    }
+    refreshers.forEach((fn) => fn());
+  }
+
+  // Called during a drag on the stage: only refresh the numbers.
+  function refreshValues() {
+    if (!el.hidden) refreshers.forEach((fn) => fn());
+  }
+
+  return { render, refreshValues, showTab(id) { tab = id; render(); } };
+}

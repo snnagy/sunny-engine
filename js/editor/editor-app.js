@@ -1,22 +1,30 @@
-// The editor: top bar, scene list, stage preview, settings, autosave, undo/redo.
+// The editor: wires the top bar, scene list, scene view, object strip, object panel,
+// layers, settings, autosave and undo/redo around one shared `ed` object.
 
 import { startPage } from '../ui/page.js';
 import { t } from '../core/i18n.js';
 import { getProject, saveProject } from '../core/storage.js';
-import { createScene, duplicateScene, uniqueName } from '../core/project.js';
+import { createScene, createGameObject, duplicateScene, uniqueName, uid } from '../core/project.js';
 import { History } from '../core/history.js';
+import { importImageFile, isImageFile, onImageLoad, getImage } from '../core/assets.js';
+import { drawSceneObjects } from '../runtime/renderer2d.js';
 import { h, onContext, editInPlace } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { showMenu } from '../ui/menu.js';
 import { toast } from '../ui/toast.js';
 import { section } from '../ui/drawer.js';
 import { openSettings } from '../ui/settings-panel.js';
+import { createSceneView } from './scene-view.js';
+import { createObjectsBar } from './objects-bar.js';
+import { createInspector } from './inspector.js';
+import { createLayersPanel } from './layers.js';
 
 const $ = (id) => document.getElementById(id);
 const ui = {
   play: $('play-btn'), stop: $('stop-btn'), undo: $('undo-btn'), redo: $('redo-btn'),
   name: $('game-name'), save: $('save-state'), settings: $('settings-btn'),
-  scenes: $('scenes'), stageWrap: $('stage-wrap'), stage: $('stage'), canvas: $('stage-canvas'), empty: $('empty-stage'),
+  scenes: $('scenes'), stageWrap: $('stage-wrap'), objects: $('objects'), inspector: $('inspector'),
+  file: $('file-input'),
 };
 
 await startPage();
@@ -33,9 +41,35 @@ if (!project || project.trashedAt) {
 
 const history = new History(project);
 let currentSceneId = project.settings.startScene ?? project.scenes[0]?.id;
-let playing = false;
+const activeLayers = new Map(); // sceneId → layerId
 
-const currentScene = () => project.scenes.find((s) => s.id === currentSceneId) ?? project.scenes[0];
+// Everything the editor modules share.
+const ed = {
+  project,
+  history,
+  playing: false,
+  selectedId: null,
+  scene: () => project.scenes.find((s) => s.id === currentSceneId) ?? project.scenes[0],
+  selected: () => (ed.selectedId && ed.scene()?.objects.find((o) => o.id === ed.selectedId)) || null,
+  change: (label, fn, opts) => history.change(label, fn, opts),
+  select(id) {
+    ed.selectedId = id;
+    renderAll();
+  },
+  activeLayer() {
+    const scene = ed.scene();
+    return scene.layers.find((l) => l.id === activeLayers.get(scene.id)) ?? scene.layers[scene.layers.length - 1];
+  },
+  setActiveLayer(id) {
+    activeLayers.set(ed.scene().id, id);
+    renderAll();
+  },
+  onLiveChange: () => inspector.refreshValues(),
+  pickImages,
+  importImages,
+  renameObject,
+  objectMenu,
+};
 
 // ---------- Autosave ----------
 
@@ -70,16 +104,24 @@ function flushSave() {
 document.addEventListener('visibilitychange', () => { if (document.hidden) flushSave(); });
 window.addEventListener('pagehide', flushSave);
 
-// ---------- Changes ----------
-
 history.addEventListener('change', () => {
   scheduleSave();
-  render();
+  renderAll();
 });
 
-function change(label, fn, opts) {
-  history.change(label, fn, opts);
-}
+// ---------- Modules ----------
+
+const sceneView = createSceneView(ed, ui.stageWrap);
+const layersPanel = createLayersPanel(ed, ui.stageWrap);
+const objectsBar = createObjectsBar(ed, ui.objects);
+const inspector = createInspector(ed, ui.inspector);
+
+let imageRenderQueued = false;
+onImageLoad(() => {
+  if (imageRenderQueued) return;
+  imageRenderQueued = true;
+  setTimeout(() => { imageRenderQueued = false; renderAll(); }, 50);
+});
 
 // ---------- Top bar ----------
 
@@ -88,12 +130,12 @@ function renderTopBar() {
   document.title = `${project.name} · Sunny Engine`;
   ui.undo.disabled = !history.canUndo;
   ui.redo.hidden = !history.canRedo;
-  ui.play.disabled = playing;
-  ui.stop.disabled = !playing;
+  ui.play.disabled = ed.playing;
+  ui.stop.disabled = !ed.playing;
 }
 
 ui.name.addEventListener('click', () => {
-  editInPlace(ui.name, { onCommit: (v) => change('rename game', (p) => { p.name = v; }) });
+  editInPlace(ui.name, { onCommit: (v) => ed.change('rename game', () => { project.name = v; }) });
 });
 
 ui.undo.addEventListener('click', () => history.undo());
@@ -104,9 +146,10 @@ onContext(ui.undo, (e) => showMenu(e.clientX, e.clientY, [
 ]));
 
 function setPlaying(on) {
-  playing = on;
+  ed.playing = on;
   document.body.classList.toggle('playing', on);
-  renderTopBar();
+  sceneView.setPlaying();
+  renderAll();
   (on ? ui.stop : ui.play).focus({ preventScroll: true });
 }
 ui.play.addEventListener('click', () => setPlaying(true));
@@ -120,19 +163,177 @@ async function openFullscreenPlayer() {
   window.open(`play.html?project=${encodeURIComponent(project.id)}`, '_blank');
 }
 
+// ---------- Images → objects / costumes ----------
+
+let pickMode = null;
+
+function pickImages(opts = {}) {
+  pickMode = opts;
+  ui.file.value = '';
+  ui.file.click();
+}
+
+ui.file.addEventListener('change', () => {
+  const files = [...ui.file.files];
+  if (pickMode?.asCostumes) addCostumes(files);
+  else importImages(files);
+});
+
+async function readImages(files) {
+  const metas = [];
+  for (const f of files.filter(isImageFile)) {
+    try {
+      metas.push(await importImageFile(project.id, f));
+    } catch (err) {
+      console.warn(err);
+      toast(t('editor.importError'), { iconName: 'alert' });
+    }
+  }
+  if (files.length && !files.some(isImageFile)) toast(t('editor.importError'), { iconName: 'alert' });
+  return metas;
+}
+
+// One new object per image, placed at `at` (world point) or the middle of the view.
+async function importImages(files, at = null) {
+  if (ed.playing) return;
+  const metas = await readImages(files);
+  if (!metas.length) return;
+  const scene = ed.scene();
+  const layer = ed.activeLayer();
+  const { width, height } = project.settings;
+  const [cx, cy] = at ?? sceneView.center();
+  const objs = metas.map((m, i) => {
+    const o = createGameObject(uniqueName(m.name || t('default.objectName'), scene.objects.map((x) => x.name)), layer.id);
+    o.costumes = [m.id];
+    // Big pictures start at a size that fits comfortably on the game screen.
+    const k = Math.min(1, (width * 0.6) / m.width, (height * 0.6) / m.height);
+    const s = Math.round(k * 100) / 100 || 0.01;
+    o.transform.scaleX = s;
+    o.transform.scaleY = s;
+    o.transform.x = Math.round(cx + i * 24);
+    o.transform.y = Math.round(cy + i * 24);
+    return o;
+  });
+  ed.change('add objects', () => {
+    project.assets.images.push(...metas);
+    scene.objects.push(...objs);
+  });
+  ed.select(objs[objs.length - 1].id);
+}
+
+async function addCostumes(files) {
+  const obj = ed.selected();
+  if (!obj) return;
+  const metas = await readImages(files);
+  if (!metas.length) return;
+  ed.change('add costumes', () => {
+    project.assets.images.push(...metas);
+    const o = ed.selected();
+    o.costumes.push(...metas.map((m) => m.id));
+    o.currentCostume = o.costumes.length - 1;
+  });
+}
+
+// Paste an image (Ctrl+V) → new object.
+document.addEventListener('paste', (e) => {
+  if (e.target.closest('input, textarea, [contenteditable]')) return;
+  const files = [...(e.clipboardData?.files || [])].filter(isImageFile);
+  if (files.length) { e.preventDefault(); importImages(files); }
+});
+
+// ---------- Object actions ----------
+
+function renameObject(obj, nameEl) {
+  editInPlace(nameEl, { onCommit: (v) => ed.change('rename object', () => { obj.name = v; }) });
+}
+
+function duplicateObject(obj) {
+  const scene = ed.scene();
+  const copy = structuredClone(obj);
+  copy.id = uid('obj');
+  copy.name = uniqueName(obj.name, scene.objects.map((o) => o.name));
+  copy.transform.x += 24;
+  copy.transform.y += 24;
+  ed.change('duplicate object', () => { scene.objects.splice(scene.objects.indexOf(obj) + 1, 0, copy); });
+  ed.select(copy.id);
+}
+
+function deleteObject(obj) {
+  const scene = ed.scene();
+  ed.change('delete object', () => {
+    scene.objects = scene.objects.filter((o) => o.id !== obj.id);
+    if (scene.camera.follow === obj.id) scene.camera.follow = null;
+  });
+  if (ed.selectedId === obj.id) ed.select(null);
+  const step = history.undoStack.at(-1);
+  toast(t('editor.objectDeleted', { name: obj.name }), {
+    iconName: 'trash',
+    action: { label: t('action.undoShort'), fn: () => { if (history.undoStack.at(-1) === step) { history.undo(); ed.select(obj.id); } } },
+  });
+}
+
+function restack(obj, toFront) {
+  const scene = ed.scene();
+  ed.change(toFront ? 'to front' : 'to back', () => {
+    const i = scene.objects.findIndex((o) => o.id === obj.id);
+    const [o] = scene.objects.splice(i, 1);
+    if (toFront) scene.objects.push(o); else scene.objects.unshift(o);
+  });
+}
+
+function objectMenu(obj, nameEl) {
+  return [
+    { label: t('action.rename'), icon: 'pencil', action: () => renameObject(obj, nameEl) },
+    { label: t('action.duplicate'), icon: 'copy', action: () => duplicateObject(obj) },
+    { label: t('inspector.costumes'), icon: 'costume', action: () => { ed.select(obj.id); inspector.showTab('costumes'); } },
+    'sep',
+    { label: t('editor.bringFront'), icon: 'toFront', action: () => restack(obj, true) },
+    { label: t('editor.sendBack'), icon: 'toBack', action: () => restack(obj, false) },
+    { label: t('inspector.flipH'), icon: 'flipH', action: () => ed.change('flip', () => { obj.transform.scaleX = -obj.transform.scaleX; }) },
+    'sep',
+    { label: t('action.delete'), icon: 'trash', danger: true, action: () => deleteObject(obj) },
+  ];
+}
+
+// ---------- Keyboard ----------
+
 document.addEventListener('keydown', (e) => {
   const typing = e.target.closest('input, textarea, select, [contenteditable]');
+  if (typing || document.querySelector('dialog[open]')) return;
   const mod = e.ctrlKey || e.metaKey;
-  if (mod && !typing) {
-    const k = e.key.toLowerCase();
-    if (k === 'z' && !e.shiftKey) { e.preventDefault(); history.undo(); }
-    else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); history.redo(); }
-  } else if (e.key === 'Escape' && playing) {
-    setPlaying(false);
+  const k = e.key.toLowerCase();
+  if (mod && k === 'z' && !e.shiftKey) { e.preventDefault(); history.undo(); return; }
+  if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); history.redo(); return; }
+  if (e.key === 'Escape' && ed.playing) { setPlaying(false); return; }
+  if (ed.playing) return;
+
+  const obj = ed.selected();
+  if (e.key === 'Escape' && obj) { ed.select(null); return; }
+  if (!obj) return;
+  if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteObject(obj); }
+  else if (mod && k === 'd') { e.preventDefault(); duplicateObject(obj); }
+  else if (e.key.startsWith('Arrow') && !e.target.closest('.menu, .layers-pop')) {
+    e.preventDefault();
+    const step = e.shiftKey ? 10 : 1;
+    const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+    const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+    ed.change('nudge', () => { obj.transform.x += dx; obj.transform.y += dy; }, { merge: `nudge-${obj.id}` });
   }
 });
 
 // ---------- Scenes ----------
+
+function sceneThumb(scene) {
+  const { width, height, backgroundColor } = project.settings;
+  const c = h('canvas', { class: 'scene-thumb', width: 160, height: Math.max(1, Math.round((160 * height) / width)) });
+  const cx = c.getContext('2d');
+  const k = 160 / width;
+  cx.fillStyle = backgroundColor;
+  cx.fillRect(0, 0, c.width, c.height);
+  cx.setTransform(k, 0, 0, k, 0, 0);
+  drawSceneObjects(cx, project, scene, getImage);
+  return c;
+}
 
 function renderScenes() {
   const tiles = project.scenes.map((s) => {
@@ -140,11 +341,11 @@ function renderScenes() {
     const isStart = s.id === project.settings.startScene;
     const tile = h('button', {
       class: 'scene-tile',
-      'aria-current': String(s.id === currentScene()?.id),
-      onclick: () => { currentSceneId = s.id; render(); },
+      'aria-current': String(s.id === ed.scene()?.id),
+      onclick: () => { if (currentSceneId !== s.id) { currentSceneId = s.id; ed.selectedId = null; sceneView.fit(); renderAll(); } },
       ondblclick: () => renameScene(s, name),
     },
-    h('span', { class: 'scene-thumb', style: { background: project.settings.backgroundColor } }),
+    sceneThumb(s),
     name,
     isStart ? h('span', { class: 'scene-start', html: icon('star'), dataset: { tip: t('editor.startScene') } }) : null);
     onContext(tile, (e) => showMenu(e.clientX, e.clientY, sceneMenu(s, name)));
@@ -158,72 +359,49 @@ function sceneMenu(s, nameEl) {
   return [
     { label: t('action.rename'), icon: 'pencil', action: () => renameScene(s, nameEl) },
     { label: t('action.duplicate'), icon: 'copy', action: () => dupScene(s) },
-    { label: t('editor.setStartScene'), icon: 'star', disabled: s.id === project.settings.startScene, action: () => change('start scene', (p) => { p.settings.startScene = s.id; }) },
+    { label: t('editor.setStartScene'), icon: 'star', disabled: s.id === project.settings.startScene, action: () => ed.change('start scene', () => { project.settings.startScene = s.id; }) },
     'sep',
     { label: t('action.delete'), icon: 'trash', danger: true, disabled: project.scenes.length < 2, action: () => deleteScene(s) },
   ];
 }
 
-function sceneNames() { return project.scenes.map((s) => s.name); }
+const sceneNames = () => project.scenes.map((s) => s.name);
+
+function goToScene(id) {
+  currentSceneId = id;
+  ed.selectedId = null;
+  sceneView.fit();
+  renderAll();
+}
 
 function addScene() {
-  const scene = createScene(uniqueName(`${t('default.sceneName')} ${project.scenes.length + 1}`, sceneNames()));
-  change('add scene', (p) => { p.scenes.push(scene); });
-  currentSceneId = scene.id;
-  render();
+  const scene = createScene(uniqueName(`${t('default.sceneName')} ${project.scenes.length + 1}`, sceneNames()), `${t('default.layerName')} 1`);
+  ed.change('add scene', () => { project.scenes.push(scene); });
+  goToScene(scene.id);
 }
 
 function dupScene(s) {
   const copy = duplicateScene(s, uniqueName(t('default.copyOf', { name: s.name }), sceneNames()));
-  change('duplicate scene', (p) => { p.scenes.splice(p.scenes.findIndex((x) => x.id === s.id) + 1, 0, copy); });
-  currentSceneId = copy.id;
-  render();
+  ed.change('duplicate scene', () => { project.scenes.splice(project.scenes.findIndex((x) => x.id === s.id) + 1, 0, copy); });
+  goToScene(copy.id);
 }
 
 function renameScene(s, nameEl) {
-  editInPlace(nameEl, { onCommit: (v) => change('rename scene', (p) => { p.scenes.find((x) => x.id === s.id).name = v; }) });
+  editInPlace(nameEl, { onCommit: (v) => ed.change('rename scene', () => { project.scenes.find((x) => x.id === s.id).name = v; }) });
 }
 
 function deleteScene(s) {
   if (project.scenes.length < 2) return;
-  change('delete scene', (p) => {
-    p.scenes = p.scenes.filter((x) => x.id !== s.id);
-    if (p.settings.startScene === s.id) p.settings.startScene = p.scenes[0].id;
+  ed.change('delete scene', () => {
+    project.scenes = project.scenes.filter((x) => x.id !== s.id);
+    if (project.settings.startScene === s.id) project.settings.startScene = project.scenes[0].id;
   });
   const step = history.undoStack.at(-1);
   toast(t('editor.sceneDeleted', { name: s.name }), {
     iconName: 'trash',
-    action: {
-      label: t('action.undoShort'),
-      fn: () => { if (history.undoStack.at(-1) === step) { history.undo(); currentSceneId = s.id; render(); } },
-    },
+    action: { label: t('action.undoShort'), fn: () => { if (history.undoStack.at(-1) === step) { history.undo(); goToScene(s.id); } } },
   });
 }
-
-// ---------- Stage ----------
-
-function fitStage() {
-  const { width, height } = project.settings;
-  const r = ui.stageWrap.getBoundingClientRect();
-  const pad = 40;
-  const scale = Math.max(0.05, Math.min((r.width - pad) / width, (r.height - pad) / height));
-  ui.stage.style.width = `${Math.floor(width * scale)}px`;
-  ui.stage.style.height = `${Math.floor(height * scale)}px`;
-}
-
-function renderStage() {
-  const { width, height, backgroundColor, pixelArt } = project.settings;
-  if (ui.canvas.width !== width) ui.canvas.width = width;
-  if (ui.canvas.height !== height) ui.canvas.height = height;
-  ui.stage.classList.toggle('pixel', pixelArt);
-  const ctx = ui.canvas.getContext('2d');
-  ctx.fillStyle = backgroundColor;
-  ctx.fillRect(0, 0, width, height);
-  ui.empty.hidden = (currentScene()?.objects.length ?? 0) > 0;
-  fitStage();
-}
-
-new ResizeObserver(fitStage).observe(ui.stageWrap);
 
 // ---------- Settings ----------
 
@@ -234,18 +412,18 @@ function gameSection() {
   const name = h('input', { class: 'input', value: project.name, maxLength: 60 });
   name.addEventListener('input', () => {
     const v = name.value.trim();
-    if (v) change('rename game', (p) => { p.name = v; }, { merge: 'game-name' });
+    if (v) ed.change('rename game', () => { project.name = v; }, { merge: 'game-name' });
   });
   const bg = h('input', { class: 'input color-input', type: 'color', value: s.backgroundColor });
-  bg.addEventListener('input', () => change('background', (p) => { p.settings.backgroundColor = bg.value; }, { merge: 'bg' }));
+  bg.addEventListener('input', () => ed.change('background', () => { project.settings.backgroundColor = bg.value; }, { merge: 'bg' }));
   const pixel = h('input', { type: 'checkbox', checked: s.pixelArt });
-  pixel.addEventListener('change', () => change('pixel art', (p) => { p.settings.pixelArt = pixel.checked; }));
+  pixel.addEventListener('change', () => ed.change('pixel art', () => { project.settings.pixelArt = pixel.checked; }));
 
   const sizeInput = (key) => {
     const input = h('input', { class: 'input', type: 'number', min: 64, max: 4096, step: 1, value: s[key] });
     input.addEventListener('change', () => {
       const v = Math.round(Number(input.value));
-      if (v >= 64 && v <= 4096) change('size', (p) => { p.settings[key] = v; });
+      if (v >= 64 && v <= 4096) { ed.change('size', () => { project.settings[key] = v; }); sceneView.fit(); }
       else input.value = project.settings[key];
     });
     return input;
@@ -268,7 +446,6 @@ function gameSection() {
     ]);
 }
 
-// Keep the open settings panel in sync after undo/redo.
 function renderSettings() {
   if (!settingsFields || !settingsFields.name.isConnected) return;
   const f = settingsFields;
@@ -284,13 +461,17 @@ ui.settings.addEventListener('click', () => openSettings({ sections: [gameSectio
 
 // ---------- Render ----------
 
-function render() {
+function renderAll() {
   if (!project.scenes.some((s) => s.id === currentSceneId)) currentSceneId = project.scenes[0]?.id;
+  if (ed.selectedId && !ed.selected()) ed.selectedId = null;
   renderTopBar();
   renderScenes();
-  renderStage();
+  objectsBar.render();
+  inspector.render();
+  layersPanel.render();
   renderSettings();
+  sceneView.request();
 }
 
 setSaveState('saved');
-render();
+renderAll();

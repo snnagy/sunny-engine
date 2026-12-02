@@ -80,6 +80,20 @@ export async function deleteProjectForever(id) {
   });
 }
 
+// Give a duplicated project its own copies of every asset file (new ids), so deleting
+// one project never breaks the other. Returns the project with ids replaced.
+export async function cloneAssetsFor(project) {
+  const all = [...project.assets.images, ...project.assets.sounds, ...project.assets.fonts];
+  let json = JSON.stringify(project);
+  for (const a of all) {
+    const rec = await getAsset(a.id);
+    const newId = a.id.replace(/_[^_]+$/, '_') + Math.random().toString(36).slice(2, 14);
+    if (rec) await putAsset({ ...rec, id: newId, projectId: project.id });
+    json = json.split(`"${a.id}"`).join(`"${newId}"`);
+  }
+  return migrate(JSON.parse(json));
+}
+
 // Asset files: { id, projectId, blob, mime }
 export function putAsset(asset) {
   return run('assets', 'readwrite', (s) => s.put(asset));
