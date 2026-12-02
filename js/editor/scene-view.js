@@ -3,6 +3,7 @@
 
 import { drawSceneObjects, objectSize, orderedObjects, costumeOf } from '../runtime/renderer2d.js';
 import { getImage, isOpaqueAt, onImageLoad } from '../core/assets.js';
+import { drawHitboxes } from '../runtime/hitbox.js';
 import { h } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { t } from '../core/i18n.js';
@@ -150,12 +151,16 @@ export function createSceneView(ed, wrap) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = colors.deep;
     ctx.fillRect(0, 0, cssW, cssH);
+    empty.hidden = ed.playing || !scene || scene.objects.length > 0;
+    if (ed.playing) return; // the game draws itself on its own canvas
 
     ctx.setTransform(dpr * z, 0, 0, dpr * z, dpr * (cssW / 2 - view.cx * z), dpr * (cssH / 2 - view.cy * z));
     ctx.imageSmoothingEnabled = !s.pixelArt;
     ctx.fillStyle = s.backgroundColor;
     ctx.fillRect(0, 0, s.width, s.height);
     if (scene) drawSceneObjects(ctx, ed.project, scene, getImage);
+    const selected = ed.selected();
+    if (selected && ed.showHitboxes) drawHitboxes(ctx, selected, objectSize(ed.project, selected), 1 / z);
 
     // Dim everything outside the game screen.
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -164,16 +169,15 @@ export function createSceneView(ed, wrap) {
     ctx.beginPath();
     ctx.rect(0, 0, cssW, cssH);
     ctx.rect(fx, fy, fx2 - fx, fy2 - fy);
-    ctx.globalAlpha = ed.playing ? 1 : 0.6;
+    ctx.globalAlpha = 0.6;
     ctx.fillStyle = colors.deep;
     ctx.fill('evenodd');
     ctx.globalAlpha = 1;
-    ctx.lineWidth = ed.playing ? 4 : 2;
-    ctx.strokeStyle = ed.playing ? colors.ok : colors.muted;
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = colors.muted;
     ctx.strokeRect(fx, fy, fx2 - fx, fy2 - fy);
 
-    empty.hidden = ed.playing || !scene || scene.objects.length > 0;
-    if (ed.playing || !scene) return;
+    if (!scene) return;
 
     const hover = hoverId && hoverId !== ed.selectedId && scene.objects.find((o) => o.id === hoverId);
     if (hover) outline(hover, colors.accent, 2, [6, 4]);

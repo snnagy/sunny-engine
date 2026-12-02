@@ -1,15 +1,19 @@
 // The selected object's panel, docked on the inline-end side.
-// Tabs: Costumes and Settings for now (Blocks, Hitbox and Sounds come in later phases).
+// Tabs: Costumes, Hitbox and Settings (Blocks and Sounds come in later phases).
 
 import { h, onContext, editInPlace } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { t } from '../core/i18n.js';
-import { getImageUrl } from '../core/assets.js';
+import { getImageUrl, opaqueBounds } from '../core/assets.js';
+import { uid } from '../core/project.js';
+import { objectSize, costumeOf } from '../runtime/renderer2d.js';
+import { KIND_STYLE } from '../runtime/hitbox.js';
 import { showMenu } from '../ui/menu.js';
 import { thumbImg } from './objects-bar.js';
 
 const TABS = [
   { id: 'costumes', icon: 'costume', label: 'inspector.costumes' },
+  { id: 'hitbox', icon: 'hitbox', label: 'inspector.hitbox' },
   { id: 'settings', icon: 'sliders', label: 'inspector.settings' },
 ];
 
@@ -30,24 +34,24 @@ export function createInspector(ed, el) {
   // ---------- Small field builders ----------
 
   // A number box that commits on Enter / leaving the field.
-  function numberField(label, get, set, { step = 1, min = -1e6, max = 1e6, suffix = '' } = {}) {
+  function numberField(label, get, set, { step = 1, min = -1e6, max = 1e6, suffix = '', into = refreshers } = {}) {
     const input = h('input', { class: 'input', type: 'number', step, min, max });
     input.addEventListener('change', () => {
       const v = Number(input.value);
       if (Number.isFinite(v)) set(Math.min(max, Math.max(min, v)));
       else input.value = get();
     });
-    refreshers.push(() => { if (document.activeElement !== input) input.value = get(); });
+    into.push(() => { if (document.activeElement !== input) input.value = get(); });
     return h('label', { class: 'field' }, h('span', {}, label, suffix ? ` (${suffix})` : ''), input);
   }
 
   // A slider with a value bubble; changes live while dragging (one undo step).
-  function sliderField(label, iconName, get, set, { min, max, step = 1, unit = '' , merge }) {
+  function sliderField(label, iconName, get, set, { min, max, step = 1, unit = '', merge, into = refreshers }) {
     const input = h('input', { type: 'range', class: 'slider', min, max, step });
     const out = h('output', { class: 'slider-value' });
     const show = () => { out.textContent = `${Math.round(Number(input.value))}${unit}`; };
     input.addEventListener('input', () => { show(); set(Number(input.value), merge); });
-    refreshers.push(() => {
+    into.push(() => {
       if (document.activeElement !== input) input.value = get();
       show();
     });
@@ -111,7 +115,180 @@ export function createInspector(ed, el) {
       h('details', { class: 'more' },
         h('summary', {}, h('span', { html: icon('chevronDown') }), t('settings.more')),
         h('div', { class: 'field-row' }, pct('scaleX'), pct('scaleY'))),
+      ...buildPhysics(obj, edit),
+      ...buildCamera(obj),
     ];
+  }
+
+  // ---------- Physics and camera (Settings tab) ----------
+
+  function subTitle(iconName, text) {
+    return h('h4', { class: 'insp-sub' }, h('span', { html: icon(iconName) }), text);
+  }
+
+  function switchField(label, get, set, into = refreshers) {
+    const input = h('input', { type: 'checkbox' });
+    input.addEventListener('change', () => set(input.checked));
+    into.push(() => { input.checked = get(); });
+    return h('label', { class: 'switch' }, h('span', {}, label), input);
+  }
+
+  function buildPhysics(obj, edit) {
+    const ph = () => ed.selected()?.physics ?? obj.physics;
+    const types = [['none', 'physNone'], ['static', 'physStatic'], ['dynamic', 'physDynamic'], ['kinematic', 'physKinematic']];
+    const row = h('div', { class: 'choice-row four', role: 'radiogroup', 'aria-label': t('physics.title') });
+    const buttons = types.map(([type, ic]) => {
+      const b = h('button', {
+        class: 'choice', role: 'radio', html: icon(ic),
+        dataset: { tip: t(`physics.${type}Tip`) },
+        onclick: () => edit('physics type', (o) => { o.physics.type = type; }),
+      }, h('span', {}, t(`physics.${type}`)));
+      row.append(b);
+      return [type, b];
+    });
+    refreshers.push(() => buttons.forEach(([type, b]) => b.setAttribute('aria-checked', String(ph().type === type))));
+
+    const pctSlider = (key, label, ic, max) => sliderField(label, ic,
+      () => Math.round((ph()[key] ?? 0) * 100),
+      (v, merge) => edit(key, (o) => { o.physics[key] = v / 100; }, { merge }),
+      { min: 0, max, unit: ' %', merge: `${key}-${obj.id}` });
+
+    return [
+      subTitle('physDynamic', t('physics.title')),
+      row,
+      h('details', { class: 'more' },
+        h('summary', {}, h('span', { html: icon('chevronDown') }), t('settings.more')),
+        pctSlider('gravity', t('physics.gravity'), 'arrowDown', 300),
+        pctSlider('bounce', t('physics.bounce'), 'physDynamic', 100),
+        pctSlider('friction', t('physics.friction'), 'physStatic', 100),
+        numberField(t('physics.mass'), () => ph().mass ?? 1, (v) => edit('mass', (o) => { o.physics.mass = v; }), { min: 0.1, max: 100, step: 0.1 })),
+    ];
+  }
+
+  function buildCamera(obj) {
+    const cam = () => ed.scene().camera;
+    return [
+      subTitle('camera', t('camera.title')),
+      switchField(t('camera.follow'), () => cam().follow === (ed.selected()?.id ?? obj.id),
+        (on) => ed.change('camera follow', () => { ed.scene().camera.follow = on ? ed.selected().id : null; })),
+      h('details', { class: 'more' },
+        h('summary', {}, h('span', { html: icon('chevronDown') }), t('settings.more')),
+        switchField(t('camera.stayInLevel'), () => cam().bounds === 'auto',
+          (on) => ed.change('camera bounds', () => { ed.scene().camera.bounds = on ? 'auto' : null; }))),
+    ];
+  }
+
+  // ---------- Hitbox tab ----------
+
+  const KINDS = ['solid', 'trigger', 'hurt', 'attack'];
+
+  function fitRect(o) {
+    const size = objectSize(ed.project, o);
+    const b = opaqueBounds(costumeOf(o));
+    if (!b) return { shape: { type: 'rect', w: size.w, h: size.h }, offset: { x: 0, y: 0 } };
+    const w = Math.round(b.x1 - b.x0), hh = Math.round(b.y1 - b.y0);
+    return {
+      shape: { type: 'rect', w, h: hh },
+      offset: { x: Math.round((b.x0 + b.x1) / 2 - size.w / 2), y: Math.round((b.y0 + b.y1) / 2 - size.h / 2) },
+    };
+  }
+
+  function buildHitboxes() {
+    const box = h('div', { class: 'hitbox-list' });
+    let sig = null;
+    let local = [];
+    const editHb = (id, label, fn, opts) => ed.change(label, () => {
+      const hb = ed.selected()?.hitboxes.find((x) => x.id === id);
+      if (hb) fn(hb);
+    }, opts);
+    const addHitbox = () => ed.change('add hitbox', () => {
+      const o = ed.selected();
+      const n = o.hitboxes.length;
+      o.hitboxes.push({ id: uid('hb'), name: n ? `${t('hitbox.defaultName')} ${n + 1}` : t('hitbox.body'), kind: 'solid', ...fitRect(o), enabled: true });
+    });
+
+    function card(hb, into) {
+      const get = () => ed.selected()?.hitboxes.find((x) => x.id === hb.id) ?? hb;
+      const name = h('input', { class: 'input hb-name', maxLength: 30, 'aria-label': t('settings.name') });
+      name.addEventListener('input', () => { const v = name.value.trim(); if (v) editHb(hb.id, 'hitbox name', (x) => { x.name = v; }, { merge: `hbn-${hb.id}` }); });
+      into.push(() => { if (document.activeElement !== name) name.value = get().name; });
+
+      const del = h('button', { class: 'btn-icon', html: icon('trash'), 'aria-label': t('action.delete'), dataset: { tip: t('action.delete') },
+        onclick: () => ed.change('delete hitbox', () => { const o = ed.selected(); o.hitboxes = o.hitboxes.filter((x) => x.id !== hb.id); }) });
+
+      const kind = h('select', { class: 'input' }, KINDS.map((k) => h('option', { value: k }, t(`hitbox.${k}`))));
+      kind.addEventListener('change', () => editHb(hb.id, 'hitbox kind', (x) => { x.kind = kind.value; }));
+      const swatch = h('span', { class: 'hb-swatch' });
+      into.push(() => {
+        kind.value = get().kind;
+        swatch.dataset.kind = get().kind;
+        swatch.style.setProperty('--c', (KIND_STYLE[get().kind] || KIND_STYLE.solid).color);
+      });
+
+      const shapeRow = h('div', { class: 'choice-row two' });
+      const shapeBtns = [['rect', 'square'], ['circle', 'circle']].map(([type, ic]) => {
+        const b = h('button', { class: 'choice small', html: icon(ic), role: 'radio', onclick: () => editHb(hb.id, 'hitbox shape', (x) => {
+          if (x.shape.type === type) return;
+          const o = ed.selected();
+          const size = objectSize(ed.project, o);
+          x.shape = type === 'circle'
+            ? { type: 'circle', r: Math.round(Math.min(x.shape.w ?? size.w, x.shape.h ?? size.h) / 2) }
+            : { type: 'rect', w: Math.round((x.shape.r ?? size.w / 2) * 2), h: Math.round((x.shape.r ?? size.h / 2) * 2) };
+        }) }, h('span', {}, t(`hitbox.${type}`)));
+        shapeRow.append(b);
+        return [type, b];
+      });
+      into.push(() => shapeBtns.forEach(([type, b]) => b.setAttribute('aria-checked', String(get().shape.type === type))));
+
+      const dims = hb.shape.type === 'circle'
+        ? [numberField(t('hitbox.radius'), () => get().shape.r, (v) => editHb(hb.id, 'hitbox size', (x) => { x.shape.r = v; }), { min: 1, max: 4096, into })]
+        : [numberField(t('inspector.width'), () => get().shape.w, (v) => editHb(hb.id, 'hitbox size', (x) => { x.shape.w = v; }), { min: 1, max: 4096, into }),
+          numberField(t('inspector.height'), () => get().shape.h, (v) => editHb(hb.id, 'hitbox size', (x) => { x.shape.h = v; }), { min: 1, max: 4096, into })];
+
+      const enabled = switchField(t('hitbox.enabled'), () => get().enabled !== false, (on) => editHb(hb.id, 'hitbox on', (x) => { x.enabled = on; }), into);
+
+      return h('div', { class: 'hb-card' },
+        h('div', { class: 'hb-head' }, swatch, name, del),
+        h('label', { class: 'field' }, h('span', {}, t('hitbox.kind')), kind),
+        shapeRow,
+        h('div', { class: 'field-row' }, ...dims),
+        h('details', { class: 'more' },
+          h('summary', {}, h('span', { html: icon('chevronDown') }), t('settings.more')),
+          h('div', { class: 'field-row' },
+            numberField(t('hitbox.offsetX'), () => get().offset.x, (v) => editHb(hb.id, 'hitbox offset', (x) => { x.offset.x = v; }), { into }),
+            numberField(t('hitbox.offsetY'), () => get().offset.y, (v) => editHb(hb.id, 'hitbox offset', (x) => { x.offset.y = v; }), { into })),
+          enabled));
+    }
+
+    refreshers.push(() => {
+      const o = ed.selected();
+      if (!o) return;
+      const s = JSON.stringify(o.hitboxes.map((x) => [x.id, x.shape.type]));
+      if (s !== sig) {
+        sig = s;
+        local = [];
+        if (!o.hitboxes.length) {
+          box.replaceChildren(h('div', { class: 'empty-note' },
+            h('span', { html: icon('hitbox') }),
+            h('span', {}, t('hitbox.autoNote')),
+            h('button', { class: 'btn btn-accent', html: icon('plus'), onclick: addHitbox }, t('hitbox.add'))));
+        } else {
+          box.replaceChildren(...o.hitboxes.map((x) => card(x, local)),
+            h('div', { class: 'btn-row' },
+              h('button', { class: 'btn', html: icon('plus'), onclick: addHitbox }, t('hitbox.add')),
+              h('button', { class: 'btn', html: icon('magic'), dataset: { tip: t('hitbox.fitTip') }, onclick: () => ed.change('fit hitbox', () => {
+                const ob = ed.selected();
+                const fit = fitRect(ob);
+                const first = ob.hitboxes[0];
+                first.shape = fit.shape;
+                first.offset = fit.offset;
+              }) }, t('hitbox.fit'))),
+            h('p', { class: 'hint' }, t('hitbox.debugHint')));
+        }
+      }
+      local.forEach((fn) => fn());
+    });
+    return [box];
   }
 
   // ---------- Costumes tab ----------
@@ -155,6 +332,7 @@ export function createInspector(ed, el) {
   function render() {
     const obj = ed.selected();
     el.hidden = !obj || ed.playing;
+    ed.showHitboxes = !el.hidden && tab === 'hitbox';
     document.body.classList.toggle('has-inspector', !el.hidden);
     if (el.hidden) { builtFor = null; return; }
 
@@ -174,7 +352,7 @@ export function createInspector(ed, el) {
     if (key !== builtFor) {
       builtFor = key;
       refreshers = [];
-      body.replaceChildren(...(tab === 'costumes' ? buildCostumes() : buildSettings(obj)));
+      body.replaceChildren(...(tab === 'costumes' ? buildCostumes() : tab === 'hitbox' ? buildHitboxes() : buildSettings(obj)));
     }
     refreshers.forEach((fn) => fn());
   }

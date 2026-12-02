@@ -842,3 +842,63 @@ body.player {
 .player-back:hover, .player-back:focus-visible { opacity: 1; background: rgba(255, 255, 255, .25); }
 .player-msg { color: #fff; display: flex; flex-direction: column; align-items: center; gap: 12px; font-weight: 800; }
 .player-msg .icon { width: 48px; height: 48px; }
+
+/* =========================================================
+   Phase 3: game canvas, physics and hitbox panels
+   ========================================================= */
+
+.game-canvas {
+  position: absolute;
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  display: block;
+  border-radius: var(--r-sm);
+  box-shadow: 0 0 0 4px var(--ok), var(--shadow-3);
+  outline: none;
+  cursor: default;
+  animation: pop var(--slow) var(--ease);
+}
+
+.choice-row.four { grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 8px; }
+.choice-row.four .choice { padding: 10px 2px 8px; font-size: .75rem; }
+.choice-row.two { grid-template-columns: repeat(2, 1fr); margin-bottom: 12px; }
+.choice.small { flex-direction: row; justify-content: center; padding: 8px; min-height: 44px; }
+.choice.small .icon { width: 22px; height: 22px; }
+
+.insp-sub {
+  display: flex; align-items: center; gap: 8px;
+  margin: 22px 0 10px;
+  padding-top: 16px;
+  border-top: 2px dashed var(--border);
+  font-size: .95rem;
+  color: var(--text-muted);
+}
+.insp-sub .icon { width: 20px; height: 20px; }
+
+.hitbox-list .empty-note { text-align: center; }
+.hitbox-list .empty-note .btn { margin-top: 6px; }
+.hb-card {
+  padding: 12px;
+  margin-bottom: 12px;
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+}
+.hb-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.hb-head .input { min-height: 40px; }
+.hb-head .btn-icon { width: 40px; min-height: 40px; color: var(--danger); }
+.hb-head .btn-icon .icon { width: 20px; height: 20px; }
+
+/* Each hitbox kind has a color AND a pattern (never color alone). */
+.hb-swatch {
+  flex: none;
+  width: 28px; height: 28px;
+  border-radius: 6px;
+  border: 3px solid var(--c);
+  background: color-mix(in srgb, var(--c) 25%, transparent);
+}
+.hb-swatch[data-kind='trigger'] { border-style: dashed; }
+.hb-swatch[data-kind='attack'] { border-style: dotted; }
+.hb-swatch[data-kind='hurt'] {
+  background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--c) 70%, transparent) 0 4px, transparent 4px 8px);
+}
+.btn-play:disabled { background: var(--ok); color: #fff; opacity: .4; box-shadow: none; }

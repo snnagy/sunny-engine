@@ -62,6 +62,7 @@ export function drawSprite(ctx, project, obj, img) {
 export function drawSceneObjects(ctx, project, scene, getImage, camera = { x: 0, y: 0 }) {
   let lastLayer = null;
   for (const { obj, layer } of orderedObjects(scene)) {
+    if (obj.hidden) continue;
     if (layer !== lastLayer) {
       if (lastLayer) ctx.restore();
       ctx.save();

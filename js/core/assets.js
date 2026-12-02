@@ -89,6 +89,26 @@ export function preloadImages(ids) {
   return Promise.all(ids.map(load));
 }
 
+// Box around the visible pixels of an image, in image pixels: { x0, y0, x1, y1 } or null.
+export function opaqueBounds(id) {
+  const img = images.get(id);
+  if (!img) return null;
+  isOpaqueAt(id, 0, 0); // builds the alpha cache
+  const d = alphaCache.get(id);
+  if (!d?.px) return null;
+  let x0 = d.w, y0 = d.h, x1 = -1, y1 = -1;
+  for (let y = 0; y < d.h; y++) {
+    for (let x = 0; x < d.w; x++) {
+      if (d.px[(y * d.w + x) * 4 + 3] > 16) {
+        if (x < x0) x0 = x; if (x > x1) x1 = x;
+        if (y < y0) y0 = y; if (y > y1) y1 = y;
+      }
+    }
+  }
+  if (x1 < 0) return null;
+  return { x0: x0 / d.k, y0: y0 / d.k, x1: (x1 + 1) / d.k, y1: (y1 + 1) / d.k };
+}
+
 // Is the pixel at (x, y) of this image visible? Used so clicks pass through transparent areas.
 export function isOpaqueAt(id, x, y) {
   const img = images.get(id);

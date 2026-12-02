@@ -1,11 +1,10 @@
-// Full-screen player (play.html?project=id). Shows the start scene; the game loop
-// (engine.js) plugs in here in phase 3.
+// Full-screen player (play.html?project=id): runs the game with the engine.
 
 import { startPage } from './ui/page.js';
 import { t } from './core/i18n.js';
 import { getProject } from './core/storage.js';
 import { preloadImages, getImage } from './core/assets.js';
-import { Renderer2D } from './runtime/renderer2d.js';
+import { Engine } from './runtime/engine.js';
 import { h } from './ui/dom.js';
 import { icon } from './ui/icons.js';
 
@@ -21,14 +20,9 @@ if (!project) {
 } else {
   document.title = `${project.name} · Sunny Engine`;
   document.getElementById('back').href = `editor.html?project=${encodeURIComponent(project.id)}`;
-  const { width, height, pixelArt, startScene } = project.settings;
-  const scene = project.scenes.find((s) => s.id === startScene) ?? project.scenes[0];
+  const { width, height, pixelArt } = project.settings;
   if (pixelArt) canvas.style.imageRendering = 'pixelated';
-
-  const renderer = new Renderer2D(canvas);
-  renderer.init({ width, height, pixelArt });
-  await preloadImages(project.assets.images.map((a) => a.id));
-  renderer.drawScene(project, scene, getImage);
+  canvas.tabIndex = -1;
 
   const fit = () => {
     const scale = Math.min(innerWidth / width, innerHeight / height);
@@ -37,4 +31,9 @@ if (!project) {
   };
   addEventListener('resize', fit);
   fit();
+
+  await preloadImages(project.assets.images.map((a) => a.id));
+  const engine = new Engine({ project, canvas, getImage });
+  engine.start();
+  canvas.focus({ preventScroll: true });
 }

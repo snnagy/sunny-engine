@@ -55,6 +55,15 @@ const PATHS = {
   flipV: '<path d="M3 12h18" stroke-dasharray="2 3"/><path d="M7 9 17 3.5V9zM7 15l10 5.5V15z"/>',
   toFront: '<rect x="9" y="9" width="11" height="11" rx="2.5" fill="currentColor"/><path d="M15 6V5a1.5 1.5 0 0 0-1.5-1.5h-8A1.5 1.5 0 0 0 4 5v8.5A1.5 1.5 0 0 0 5.5 15H6"/>',
   toBack: '<rect x="4" y="4" width="11" height="11" rx="2.5" fill="currentColor"/><path d="M18 9h.5A1.5 1.5 0 0 1 20 10.5v8a1.5 1.5 0 0 1-1.5 1.5h-8A1.5 1.5 0 0 1 9 18.5V18"/>',
+  hitbox: '<rect x="4" y="4" width="16" height="16" rx="3" stroke-dasharray="3 3"/><circle cx="12" cy="12" r="3" fill="currentColor"/>',
+  physNone: '<circle cx="12" cy="12" r="8"/><path d="M6.5 17.5l11-11"/>',
+  physStatic: '<rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M9 14v6M15 14v6M3 17h18"/><path d="M12 4v6M9 7l3 3 3-3" opacity=".45"/>',
+  physDynamic: '<circle cx="12" cy="8" r="4.5"/><path d="M3 20.5h18"/><path d="M8 15.5c1 1.2 2.3 1.8 4 1.8s3-.6 4-1.8" opacity=".55"/>',
+  physKinematic: '<rect x="5" y="14" width="14" height="5" rx="1.5"/><path d="M2.5 9h6M2.5 9l2.5-2.5M2.5 9 5 11.5M21.5 9h-6M21.5 9 19 6.5M21.5 9 19 11.5"/>',
+  camera: '<rect x="2.5" y="6.5" width="13" height="11" rx="2.5"/><path d="m15.5 10.5 6-3.5v10l-6-3.5z"/>',
+  square: '<rect x="5" y="5" width="14" height="14" rx="2.5"/>',
+  circle: '<circle cx="12" cy="12" r="7.5"/>',
+  magic: '<path d="m4 20 11-11"/><path d="m13 7 2-2 4 4-2 2z"/><path d="M6 4v3M4.5 5.5h3M18 15v3M16.5 16.5h3M10 2.5v2M9 3.5h2"/>',
   open: '<path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/>',
 };
 

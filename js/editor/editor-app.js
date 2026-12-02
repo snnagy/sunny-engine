@@ -8,6 +8,7 @@ import { createScene, createGameObject, duplicateScene, uniqueName, uid } from '
 import { History } from '../core/history.js';
 import { importImageFile, isImageFile, onImageLoad, getImage } from '../core/assets.js';
 import { drawSceneObjects } from '../runtime/renderer2d.js';
+import { Engine } from '../runtime/engine.js';
 import { h, onContext, editInPlace } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { showMenu } from '../ui/menu.js';
@@ -145,12 +146,44 @@ onContext(ui.undo, (e) => showMenu(e.clientX, e.clientY, [
   { label: t('action.redoShort'), icon: 'redo', disabled: !history.canRedo, action: () => history.redo() },
 ]));
 
+// ▶ plays the scene being edited on a copy; ⏹ throws the copy away.
+let engine = null;
+let gameCanvas = null;
+let fitObserver = null;
+
+function fitGameCanvas() {
+  if (!gameCanvas) return;
+  const { width, height } = project.settings;
+  const r = ui.stageWrap.getBoundingClientRect();
+  const k = Math.max(0.05, Math.min((r.width - 32) / width, (r.height - 32) / height));
+  gameCanvas.style.width = `${Math.floor(width * k)}px`;
+  gameCanvas.style.height = `${Math.floor(height * k)}px`;
+}
+
 function setPlaying(on) {
+  if (on === ed.playing) return;
   ed.playing = on;
   document.body.classList.toggle('playing', on);
+  if (on) {
+    gameCanvas = h('canvas', { class: 'game-canvas', tabIndex: -1, 'aria-label': project.name });
+    if (project.settings.pixelArt) gameCanvas.style.imageRendering = 'pixelated';
+    ui.stageWrap.append(gameCanvas);
+    fitObserver = new ResizeObserver(fitGameCanvas);
+    fitObserver.observe(ui.stageWrap);
+    fitGameCanvas();
+    engine = new Engine({ project, canvas: gameCanvas, getImage });
+    engine.start(ed.scene().id);
+    gameCanvas.focus({ preventScroll: true });
+  } else {
+    engine?.stop();
+    engine = null;
+    fitObserver?.disconnect();
+    gameCanvas?.remove();
+    gameCanvas = null;
+  }
   sceneView.setPlaying();
   renderAll();
-  (on ? ui.stop : ui.play).focus({ preventScroll: true });
+  if (!on) ui.play.focus({ preventScroll: true });
 }
 ui.play.addEventListener('click', () => setPlaying(true));
 ui.stop.addEventListener('click', () => setPlaying(false));
